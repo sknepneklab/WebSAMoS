@@ -1,6 +1,6 @@
 # Corrections to SAMoS
 
-Found while testing the engine against theory. They are nine commits on the branch `websamos-fixes` of SAMoS, which starts from `pysamos` (1ad6f34). WebSAMoS uses that branch.
+Found while testing the engine against theory. They are nine commits of 25 December 2026 on the branch `pysamos` of SAMoS, from 90d4340 to bac7162. Versions up to 1ad6f34 do not have them. WebSAMoS uses bac7162.
 
 | Commit | What was wrong | Affects |
 |---|---|---|

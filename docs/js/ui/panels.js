@@ -241,7 +241,7 @@ export function panels(app) {
     });
     const forSamos = async (what) => {
       const list = await app.saveForSamos(what);
-      remarks.replaceChildren(...(list.length ? [h('p', {}, 'This model needs the corrections in the branch websamos-fixes of SAMoS, because of:'), h('ul', {}, ...list.map((text) => h('li', {}, text)))]
+      remarks.replaceChildren(...(list.length ? [h('p', {}, 'This model needs the pysamos branch of SAMoS of 25 December 2026 or later. Older versions lack or miscalculate:'), h('ul', {}, ...list.map((text) => h('li', {}, text)))]
         : [h('p', {}, 'This model runs in the pysamos branch of SAMoS as it is.')]));
     };
     const scene = () => JSON.stringify({ ...app.scene, id: 'free' }, null, 2);

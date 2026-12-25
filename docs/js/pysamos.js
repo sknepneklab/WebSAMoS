@@ -6,7 +6,7 @@ const value = (v) => (v === true ? 'True' : v === false ? 'False' : typeof v ===
 const listed = (params) => Object.entries(params).filter(([, v]) => v !== false).map(([key, v]) => `${key}=${value(v)}`);
 const written = (name, params) => [`'${name}'`, ...listed(params)].join(', ');
 
-/** What in this model came out wrong in versions of SAMoS without the corrections in the branch websamos-fixes */
+/** What in this model came out wrong in the branch pysamos before the corrections of 25 December 2026 (commit bac7162) */
 export function needsCorrections(scene, box, periodic, calls) {
   const list = [], find = (object, name) => calls.filter((c) => c.object === object && c.name === name);
   const other = (name) => [...find('pair', name), ...find('pair_params', name)].some((c) => c.params.sigma !== 1);
@@ -35,7 +35,7 @@ export function pythonScript({ scene, calls, status, periodic, file, steps, ever
     '',
     `Keep this script and ${file} in one folder and run it with Python 3. It needs pysamos,`,
     'the Python interface of SAMoS (https://github.com/sknepneklab/SAMoS, branch pysamos).',
-    ...(corrections.length ? ['', 'IMPORTANT: this model needs the corrections in the branch websamos-fixes. Without them SAMoS lacks or', 'miscalculates:', ...corrections.map((c) => `  - ${c}`)] : []),
+    ...(corrections.length ? ['', 'IMPORTANT: this model needs pysamos of 25 December 2026 or later (commit bac7162). Older versions lack or', 'miscalculate:', ...corrections.map((c) => `  - ${c}`)] : []),
     '"""', '',
     'import samos', '',
     `STEPS = ${steps}          # number of time steps`,
