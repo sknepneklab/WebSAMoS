@@ -1,0 +1,5 @@
+build/
+build-wasm/
+.DS_Store
+__pycache__/
+.claude/

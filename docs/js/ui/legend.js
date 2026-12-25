@@ -1,0 +1,90 @@
+// The colour bar on the picture, and the same bar in an exported picture.
+
+import { hasTwoTypes, isActive } from '../scene.js';
+import { axesColour, shownQuantity, unpack, usesAxesColours } from '../view/colour.js';
+import { $, format, h } from './dom.js';
+
+/** Names of the two types, if there are two */
+function typeNames(scene) {
+  if (!hasTwoTypes(scene)) return null;
+  const { force, force2 } = scene.activity, one = isActive(scene) && (force === 0) !== (force2 === 0);
+  return one ? [force ? 'active' : 'passive', force2 ? 'active' : 'passive'] : ['type 1', 'type 2'];
+}
+
+/** What is coloured at the moment, with its separate colours as [colour, name], or null */
+function active(app) {
+  const { viewer, scene } = app, quantity = shownQuantity(scene);
+  if (!quantity || quantity.chains) return null;
+  if (quantity.types) {
+    const names = typeNames(scene);
+    return names && { quantity: { label: 'Particles' }, swatches: names.map((name, i) => [viewer.theme.types[i], name]) };
+  }
+  if (usesAxesColours(scene, quantity)) return { quantity: { label: quantity.half ? 'Axis along' : 'Direction along' }, swatches: 'xyz'.split('').map((name, k) => [axesColour(...[0, 1, 2].map((i) => +(i === k)), quantity.half), name]) };
+  if (!viewer.table) return null;
+  const { scale, table } = viewer;
+  return { quantity, scale, table, swatches: scale.steps?.map(([value, name]) => [scale.colour(value, table), name]) };
+}
+
+const gradient = (colours) => `linear-gradient(to right, ${Array.from({ length: 17 }, (_, i) => unpack(colours[Math.min(255, i * 16)])).join(', ')})`;
+
+function labels({ quantity, scale }) {
+  if (quantity.cyclic) return quantity.cyclic;
+  return [format(scale.low), scale.centre === undefined ? '' : format(scale.centre), format(scale.high)];
+}
+
+export function updateLegends(app) {
+  const item = active(app);
+  if (!item) return $('legends').replaceChildren();
+  const { quantity, table, swatches } = item;
+  const title = h('div', { class: 'legend__title' }, quantity.label, quantity.symbol && h('span', {}, ` ${quantity.symbol}`));
+  $('legends').replaceChildren(h('div', { class: 'legend' }, title, ...(swatches
+    ? [h('div', { class: 'legend__steps' }, ...swatches.map(([colour, name]) => h('div', {}, h('i', { style: `background:${unpack(colour)}` }), name)))]
+    : [h('div', { class: 'legend__bar', style: `background:${gradient(table)}` }),
+      h('div', { class: 'legend__labels' }, ...labels(item).map((text) => h('span', {}, text))),
+      quantity.below && h('div', { class: 'legend__words' }, h('span', {}, quantity.below), h('span', {}, quantity.above))].filter(Boolean))));
+}
+
+/** Draw the legend and a line of text with the main settings into an exported picture. */
+export function drawLegends(ink, app, canvas, ratio) {
+  const css = getComputedStyle(document.documentElement), font = css.getPropertyValue('--font-sans').trim(), { theme } = app.viewer;
+  ink.save();
+  ink.scale(ratio, ratio);
+  const width = canvas.width / ratio, height = canvas.height / ratio;
+  const box = (x, top, w, tall) => {
+    ink.fillStyle = theme.paper(0.88);
+    ink.beginPath();
+    ink.roundRect(x, top, w, tall, 6);
+    ink.fill();
+    ink.fillStyle = theme.ink(1);
+  };
+  ink.textBaseline = 'top';
+  const item = active(app);
+  if (item) {
+    const { quantity, scale, table, swatches } = item;
+    box(12, 12, 200, 52);
+    ink.font = `600 12px ${font}`;
+    ink.textAlign = 'left';
+    ink.fillText(quantity.label, 22, 19);
+    const bars = swatches ? swatches.map(([colour]) => colour) : Array.from({ length: 180 }, (_, i) => scale.colour(scale.low + ((i + 0.5) / 180) * (scale.high - scale.low), table));
+    bars.forEach((colour, i) => {
+      ink.fillStyle = unpack(colour);
+      ink.fillRect(22 + (i * 180) / bars.length, 36, 180 / bars.length + 0.5, 9);
+    });
+    ink.fillStyle = theme.ink(1);
+    ink.font = `11px ${font}`;
+    const marks = swatches ? swatches.map(([, name]) => name) : labels(item);
+    marks.forEach((mark, i) => {
+      ink.textAlign = swatches ? 'center' : i === 0 ? 'left' : i === marks.length - 1 ? 'right' : 'center';
+      ink.fillText(mark, swatches ? 22 + (180 * (i + 0.5)) / marks.length : 22 + (180 * i) / (marks.length - 1), 49);
+    });
+  }
+  const { system, activity, dynamics } = app.scene, s = app.frame.status;
+  const line = [`SAMoS Explorer · ${s.particles} particles · φ = ${system.packing}`, ...(isActive(app.scene) ? [`F = ${activity.force}`, `Dᵣ = ${activity.Dr}`] : []),
+    ...(dynamics.integrator !== 'fire' ? [`T = ${dynamics.temperature}`] : []), `t = ${s.time.toFixed(1)}`].join(' · ');
+  ink.font = `11px ${font}`;
+  ink.textAlign = 'left';
+  const w = ink.measureText(line).width;
+  box(width - w - 28, height - 32, w + 16, 22);
+  ink.fillText(line, width - w - 20, height - 26);
+  ink.restore();
+}

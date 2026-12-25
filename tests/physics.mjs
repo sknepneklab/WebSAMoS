@@ -1,0 +1,224 @@
+// The physics against results that are known exactly.
+//
+//   node tests/physics.mjs [words in the names of the tests to run]
+
+import { advance, check, close, dot, mean, rows, runTests, simulate } from './common.mjs';
+import { SPACES } from '../docs/js/scene.js';
+import { SURFACES } from '../docs/js/surfaces.js';
+
+const alone = { forces: { pair: 'none' } };                      // particles that do not feel each other
+const { exp, sqrt, cos, sin, atan, tan, PI, hypot, abs } = Math;
+
+/** Mean square displacement of a particle with speed v that forgets its direction at the given rate, in d dimensions */
+const persistent = (v, rate, D, d) => (t) => 2 * d * D * t + 2 * (v / rate) ** 2 * (rate * t - 1 + exp(-rate * t));
+
+function displacements(name, parts, theory, memory) {
+  const N = parts.system.particles, s = simulate(parts), start = s.engine.unwrapped().slice(), n0 = rows(s.engine.directors().slice()), { dt } = parts.dynamics;
+  for (const t of [0.5, 2, 8]) {
+    advance(s, Math.round(t / dt) - s.engine.status().steps);
+    const squares = rows(s.engine.unwrapped()).map((p, i) => (p[0] - start[3 * i]) ** 2 + (p[1] - start[3 * i + 1]) ** 2 + (p[2] - start[3 * i + 2]) ** 2);
+    const m = mean(squares), error = sqrt(mean(squares.map((x) => (x - m) ** 2)) / N);
+    close(`${name}: mean square displacement at t = ${t}`, m, theory(t), 4 * error);
+    if (memory) close(`${name}: memory of the direction at t = ${t}`, mean(rows(s.engine.directors()).map((n, i) => dot(n, n0[i]))), memory(t), 4 / sqrt(2 * N));
+  }
+}
+
+const N = 6000;
+const tests = {
+  'free polar particles in the plane'() {
+    displacements('active', { ...alone, system: { particles: N, packing: 0.3 }, activity: { force: 2, Dr: 0.5 }, dynamics: { dt: 0.005, temperature: 0.1, mobility: 1.5 } },
+      persistent(3, 0.5, 0.15, 2), (t) => exp(-0.5 * t));
+  },
+  'free polar particles in space'() {
+    displacements('active', { ...alone, system: { space: 'bulk', particles: N, packing: 0.1 }, activity: { force: 2, Dr: 0.25 }, dynamics: { dt: 0.005, temperature: 0.1, mobility: 1.5 } },
+      persistent(3, 0.5, 0.15, 3), (t) => exp(-0.5 * t));
+  },
+  'free nematic particles in the plane'() {                       // every reversal turns the direction by 180 degrees
+    displacements('nematic', { ...alone, system: { particles: N, packing: 0.3 }, activity: { force: 2, Dr: 0.2, kind: 'nematic', tau: 2 }, dynamics: { dt: 0.005 } },
+      persistent(2, 0.2 + 2 / 2, 0, 2), (t) => exp(-1.2 * t));
+  },
+  'free nematic particles in space'() {
+    displacements('nematic', { ...alone, system: { space: 'bulk', particles: N, packing: 0.1 }, activity: { force: 2, Dr: 0.1, kind: 'nematic', tau: 2 }, dynamics: { dt: 0.005 } },
+      persistent(2, 0.2 + 2 / 2, 0, 3), (t) => exp(-1.2 * t));
+  },
+
+  'diffusion on a sphere'() {
+    const s = simulate({ ...alone, system: { space: 'sphere', particles: 3000, packing: 0.9 }, activity: { force: 0 }, dynamics: { dt: 0.02, temperature: 1 } });
+    const R = s.plan.scale, start = rows(s.engine.positions().slice());
+    for (const share of [0.25, 0.5, 1]) {
+      const t = (share * R * R) / 2, steps = Math.round(t / 0.02);
+      advance(s, steps - s.engine.status().steps);
+      close(`mean of r(t)·r(0)/R² after ${share} relaxation times`, mean(rows(s.engine.positions()).map((p, i) => dot(p, start[i]))) / (R * R), exp((-2 * steps * 0.02) / (R * R)), 4 / sqrt(3 * 3000));
+    }
+  },
+  'even spread over a torus'() {                                  // diffusion must not collect particles inside or outside
+    for (const integrator of ['brownian', 'nvt']) {
+      const s = simulate({ ...alone, system: { space: 'torus', particles: 4000, packing: 0.9, tube: 0.6 }, activity: { force: 0 }, dynamics: { integrator, dt: 0.02, temperature: 1, gamma: 1 } });
+      const { c, a } = s.plan.constraint[1], values = [];
+      for (let i = 0; i < 12; i++) {
+        advance(s, 1000);
+        values.push(mean(rows(s.engine.positions()).map((p) => (hypot(p[0], p[1]) - c) / a)));
+      }
+      close(`${integrator}: mean of cos v on the torus`, mean(values), 0.6 / 2, 0.012);
+    }
+  },
+  'directors on a cylinder and a sphere'() {
+    // On a cylinder a free particle that does not turn moves along a helix; the direction keeps its angle with the axis.
+    const s = simulate({ ...alone, system: { space: 'cylinder', particles: 200, packing: 0.3 }, activity: { force: 2, Dr: 0 }, dynamics: { dt: 0.001 } });
+    const before = rows(s.engine.directors().slice()), z0 = rows(s.engine.unwrapped().slice());
+    advance(s, 5000);
+    const after = rows(s.engine.directors()).map((n) => n[2]), z = rows(s.engine.unwrapped());
+    close('largest change of the angle with the axis', Math.max(...after.map((x, i) => abs(x - before[i][2]))), 0, 3e-4);              // an error of first order in the time step
+    close('largest error of the motion along the axis', Math.max(...z.map((p, i) => abs(p[2] - z0[i][2] - 10 * before[i][2]))), 0, 3e-3);
+    // On a sphere it stays on a great circle.
+    const b = simulate({ ...alone, system: { space: 'sphere', particles: 200, packing: 0.3 }, activity: { force: 2, Dr: 0 }, dynamics: { dt: 0.001 } });
+    const p = rows(b.engine.positions().slice()), n = rows(b.engine.directors().slice()), R = b.plan.scale;
+    advance(b, 5000);
+    const angle = 10 / R, expected = p.map((x, i) => x.map((v, k) => v * cos(angle) + R * n[i][k] * sin(angle)));
+    close('largest distance from the great circle', Math.max(...rows(b.engine.positions()).map((x, i) => hypot(...x.map((v, k) => v - expected[i][k])))), 0, 2e-3);
+  },
+
+  'temperature and memory of the velocity with inertia'() {
+    const s = simulate({ system: { particles: 2000, packing: 0.4 }, forces: { pair: 'lj', epsilon: 1 }, activity: { force: 0 }, dynamics: { integrator: 'nvt', dt: 0.005, temperature: 0.8, gamma: 2 } });
+    advance(s, 2000);
+    const list = [];
+    for (let i = 0; i < 60; i++) { advance(s, 100); list.push(s.engine.status().temperature); }
+    close('temperature of a Lennard-Jones fluid', mean(list), 0.8, 0.012);
+    const f = simulate({ ...alone, system: { space: 'bulk', particles: N, packing: 0.1 }, activity: { force: 0 }, dynamics: { integrator: 'nvt', dt: 0.01, temperature: 0.8, gamma: 2 } });
+    close('temperature at the start', f.engine.status().temperature, 0.8, 4 * 0.8 * sqrt(2 / (3 * N)));
+    const v = rows(f.engine.velocities().slice());
+    advance(f, 50);
+    close('v(t)·v(0) after a time of 1/γ', mean(rows(f.engine.velocities()).map((u, i) => dot(u, v[i]))) / 2.4, exp(-1), 4 / sqrt(3 * N));
+    for (const space of ['sphere', 'torus', 'saddle']) {
+      const c = simulate({ system: { space, particles: 1500, packing: 0.4 }, activity: { force: 0 }, dynamics: { integrator: 'nvt', dt: 0.005, temperature: 0.5, gamma: 2 } }), all = [];
+      advance(c, 1000);
+      for (let i = 0; i < 40; i++) { advance(c, 100); all.push(c.engine.status().temperature); }
+      close(`temperature on a ${space}`, mean(all), 0.5, 0.01);
+    }
+  },
+  'energy without friction'() {                                  // velocity Verlet: the error shrinks with the square of the time step
+    const drift = (dt) => {
+      const s = simulate({ system: { particles: 900, packing: 0.4 }, forces: { pair: 'wca' }, activity: { force: 0 }, dynamics: { integrator: 'nvt', dt, temperature: 1, gamma: 0 } });
+      const energy = () => { const x = s.engine.status(); return x.energy / x.particles + x.temperature; }, list = [];
+      advance(s, Math.round(1 / dt));
+      for (let i = 0; i < 100; i++) { advance(s, Math.round(0.05 / dt)); list.push(energy()); }
+      return sqrt(mean(list.map((x) => (x - mean(list)) ** 2)));
+    };
+    const coarse = drift(0.004), fine = drift(0.002);
+    console.log(`    fluctuation of the energy per particle: ${coarse.toExponential(2)} and ${fine.toExponential(2)}`);
+    check('it is small', coarse < 2e-3);
+    check('half the time step gives about a quarter', coarse / fine > 2.5 && coarse / fine < 6.5);
+  },
+  'FIRE finds minima'() {
+    const s = simulate({ system: { particles: 600, packing: 0.95, spread: 0.2 }, activity: { force: 0 }, dynamics: { integrator: 'fire', dt: 0.02 } }), before = s.engine.status().energy;
+    advance(s, 8000);
+    const { energy, maxForce } = s.engine.status();
+    check(`the energy goes down, from ${before.toPrecision(4)} to ${energy.toPrecision(4)}`, energy < before && energy > 0);
+    close('largest force on a particle', maxForce, 0, 1e-6);
+    const d = simulate({ system: { particles: 2, packing: 0.01 }, forces: { pair: 'lj', cutoff: 5 }, activity: { force: 0 }, dynamics: { integrator: 'fire', dt: 0.005 } });
+    const c = JSON.parse(d.engine.configuration('{}'));
+    c.particles[0].r = [0, 0, 0]; c.particles[1].r = [1.4, 0, 0];
+    d.engine.create(JSON.stringify(c)); d.engine.setup(d.calls(), 0.005);
+    advance(d, 3000);
+    close('distance in a Lennard-Jones pair', d.engine.status().closest, 2 ** (1 / 6), 1e-5);
+    close('its energy', d.engine.status().energy, -1 - 4 * (5 ** -12 - 5 ** -6), 1e-6);
+    for (const space of ['sphere', 'ellipsoid', 'torus', 'gyroid']) {
+      const c = simulate({ system: { space, particles: 400, packing: 0.95, spread: 0.2 }, activity: { force: 0 }, dynamics: { integrator: 'fire', dt: 0.02 } });
+      advance(c, 10000);
+      close(`largest force on a ${space}`, c.engine.status().maxForce, 0, 5e-5);     // SAMoS keeps particles on most surfaces to within 1e-6
+    }
+    // On a large sphere, where the repulsion that SAMoS adds at short distance does not matter
+    const b = simulate({ system: { space: 'sphere', particles: 12, packing: 0.005 }, forces: { pair: 'none', coulomb: 1 }, activity: { force: 0 }, dynamics: { integrator: 'fire', dt: 0.02 } });
+    advance(b, 20000);
+    close('energy of 12 charges on a sphere, times its radius (Thomson)', b.engine.status().energy * b.plan.scale, 49.165253, 1e-4);
+  },
+
+  'height under gravity'() {
+    const g = 0.5, T = 1, s = simulate({ ...alone, system: { space: 'slab', particles: 1500, packing: 0.1, thickness: 0.3 }, forces: { pair: 'none', gravity: g }, activity: { force: 0 }, dynamics: { dt: 0.002, temperature: T } });
+    const h = s.plan.height, list = [];
+    advance(s, Math.round((1.5 * h * h) / 0.002));
+    for (let i = 0; i < 50; i++) { advance(s, 500); list.push(mean(rows(s.engine.positions()).map((p) => p[2] + h / 2))); }
+    close('mean height', mean(list), T / g - h / (exp((g * h) / T) - 1), 0.03);
+  },
+  'alignment of two particles'() {
+    for (const [kind, relative] of [['polar', (a, t) => 2 * atan(tan(a / 2) * exp(-2 * 0.7 * t))], ['nematic', (a, t) => atan(tan(a) * exp(-4 * 0.7 * t))]]) {
+      const s = simulate({ system: { particles: 2, packing: 0.02 }, activity: { force: 0, Dr: 0 }, alignment: { pair: kind, J: 0.7, range: 1.5 }, dynamics: { dt: 0.0005 } }), c = JSON.parse(s.engine.configuration('{}'));
+      c.particles[0].r = [0, 0, 0]; c.particles[1].r = [1.2, 0, 0];
+      c.particles[0].n = [1, 0, 0]; c.particles[1].n = [cos(1.2), sin(1.2), 0];
+      s.engine.create(JSON.stringify(c)); s.engine.setup(s.calls(), 0.0005);
+      advance(s, 1000);
+      const [a, b] = rows(s.engine.directors());
+      close(`${kind}: angle between them after a time of 0.5`, Math.acos(dot(a, b)), relative(1.2, 0.5), 1e-3);
+    }
+  },
+  'alignment with the own velocity'() {                          // on a cylinder everything falls down, and the directors follow
+    const tau = 0.8, v = 1.5, steps = 1000, t = steps * 0.0005;
+    for (const [self, normalise, after] of [
+      ['polar', true, (a) => 2 * atan(tan(a / 2) * exp(-t / tau))],
+      ['polar', false, (a) => 2 * atan(tan(a / 2) * exp((-v * t) / tau))],
+      ['nematic', true, (a) => atan(tan(a) * exp((-v * t) / tau))],
+      ['nematic', false, (a) => atan(tan(a) * exp((-v * v * t) / tau))],
+    ]) {
+      const s = simulate({ system: { space: 'cylinder', particles: 100, packing: 0.05 }, forces: { pair: 'none', gravity: v }, activity: { force: 0, Dr: 0 }, alignment: { self, tau, normalise }, dynamics: { dt: 0.0005 } });
+      const start = rows(s.engine.directors().slice());
+      advance(s, steps);
+      const wrong = rows(s.engine.directors()).map((n, i) => {
+        const a = Math.acos(-start[i][2]), b = self === 'nematic' && a > PI / 2 ? PI - after(PI - a) : after(a);
+        return abs(-n[2] - cos(b));
+      });
+      close(`${self}${normalise ? ', normalised' : ''}: largest error`, Math.max(...wrong), 0, 2e-3);
+    }
+  },
+  'chains without repulsion'() {
+    // Chains can start across the boundary, so bonds are followed one by one.
+    const bond = (s, p, k) => p[k + 1].map((x, j) => { const d = x - p[k][j], l = s.plan.box[j]; return d - l * Math.round(d / l); });
+    const s = simulate({ system: { particles: 2400, packing: 0.3 }, chains: { length: 6, stiffness: 400, bending: 0, tangent: false }, forces: { pair: 'none' }, activity: { force: 0 }, dynamics: { dt: 0.0005, temperature: 1 } }), ends = [], bonds = [];
+    advance(s, 20000);
+    for (let i = 0; i < 30; i++) {
+      advance(s, 1500);
+      const p = rows(s.engine.positions());
+      for (let c = 0; c < p.length; c += 6) {
+        const all = [0, 1, 2, 3, 4].map((k) => bond(s, p, c + k)), end = [0, 1, 2].map((j) => all.reduce((sum, b) => sum + b[j], 0));
+        ends.push(dot(end, end));
+        bonds.push(...all.map((b) => dot(b, b)));
+      }
+    }
+    close('squared distance of the ends, in squared bonds', mean(ends) / mean(bonds), 5, 0.15);
+    close('mean squared bond', mean(bonds), 1 + 3 / 400, 0.004);
+    const w = simulate({ system: { particles: 2400, packing: 0.3 }, chains: { length: 6, stiffness: 400, bending: 4, tangent: false }, forces: { pair: 'none' }, activity: { force: 0 }, dynamics: { dt: 0.0005, temperature: 1 } }), angles = [];
+    advance(w, 10000);
+    for (let i = 0; i < 20; i++) {
+      advance(w, 1000);
+      const p = rows(w.engine.positions());
+      for (let k = 0; k < p.length; k++) if (k % 6 < 4) {
+        const a = bond(w, p, k), b = bond(w, p, k + 1);
+        angles.push(dot(a, b) / sqrt(dot(a, a) * dot(b, b)));
+      }
+    }
+    // Mean of cos θ with the weight exp(4 cos θ) for an angle in the plane
+    let top = 0, all = 0;
+    for (let x = 0; x < PI; x += 1e-3) { top += cos(x) * exp(4 * cos(x)); all += exp(4 * cos(x)); }
+    close('mean cosine of the angle in a stiff chain', mean(angles), top / all, 0.006);
+  },
+  'pair distribution of a dilute gas'() {
+    for (const [pair, potential] of [['wca', (r) => (r < 2 ** (1 / 6) ? 4 * (r ** -12 - r ** -6) + 1 : 0)], ['lj', (r) => (r < 2.5 ? 4 * (r ** -12 - r ** -6 - 2.5 ** -12 + 2.5 ** -6) : 0)], ['soft', (r) => (r < 1 ? 5 * (1 - r) ** 2 : 0)]]) {
+      const s = simulate({ system: { particles: 2000, packing: 0.02 }, forces: { pair, k: 10 }, activity: { force: 0 }, dynamics: { dt: pair === 'soft' ? 0.01 : 0.0002, temperature: 1 } }), sum = new Float64Array(12);
+      advance(s, 15000);
+      for (let i = 0; i < 100; i++) { advance(s, 300); s.engine.pairDistribution(3, 12, 2000).forEach((x, b) => { sum[b] += x / 100; }); }
+      const expected = Array.from(sum, (_, b) => { let top = 0, all = 0; for (let r = b / 4 + 1e-3; r < (b + 1) / 4; r += 1e-3) { top += r * exp(-potential(r)); all += r; } return top / all; });
+      // At this density other particles matter by a few percent.
+      close(`${pair}: largest error of g(r)`, Math.max(...expected.map((x, b) => (b > 1 ? abs(x - sum[b]) : 0))), 0, 0.09);
+    }
+  },
+  'particles stay on every surface'() {
+    for (const [space] of SPACES.filter(([key]) => SURFACES[key])) for (const integrator of ['brownian', 'nvt']) {
+      const s = simulate({ system: { space, particles: 400, packing: 0.6 }, activity: { force: 1, Dr: 0.2 }, dynamics: { integrator, dt: 0.005, temperature: 0.1 } });
+      advance(s, 4000);
+      const { value, scale } = s.plan, p = rows(s.engine.positions()), n = rows(s.engine.directors()), m = rows(s.engine.normals());
+      // Coordinates are single precision here.
+      const off = Math.max(...p.map((x) => abs(value(...x.map((c) => c / scale))))), lean = Math.max(...n.map((d, i) => abs(dot(d, m[i])))), size = Math.max(...n.map((d) => abs(hypot(...d) - 1)));
+      check(`${space}, ${integrator}: off the surface ${off.toExponential(1)}, director off the tangent ${lean.toExponential(1)}`, off < 3e-5 && lean < 1e-5 && size < 1e-6);
+    }
+  },
+};
+runTests(tests);
