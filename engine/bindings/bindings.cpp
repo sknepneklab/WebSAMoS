@@ -44,6 +44,7 @@ namespace
     int run(int n) { return m_engine.run(n); }
     void resetClock() { m_engine.reset_clock(); }
   void setTouching(double reach) { m_engine.set_touching(reach); }
+    void setRods(bool rods) { m_engine.set_rods(rods); }
     std::string message() const { return m_engine.message(); }
     std::string configuration(const std::string& metadata) const { return m_engine.configuration(metadata); }
 
@@ -107,6 +108,7 @@ EMSCRIPTEN_BINDINGS(websamos)
     .function("run", &WebEngine::run)
     .function("resetClock", &WebEngine::resetClock)
     .function("setTouching", &WebEngine::setTouching)
+    .function("setRods", &WebEngine::setRods)
     .function("message", &WebEngine::message)
     .function("configuration", &WebEngine::configuration)
     .function("status", &WebEngine::status)

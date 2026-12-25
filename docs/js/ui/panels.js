@@ -1,9 +1,9 @@
 // The tabs of the side panel.
 
 import { EXAMPLES } from '../../examples/index.js';
-import { suggestedStep } from '../model.js';
+import { suggestedStep, turning } from '../model.js';
 import { REFERENCES } from '../references.js';
-import { SPACES, canTurn, hasChains, hasTwoTypes, isActive, isSurface, minimises, touching } from '../scene.js';
+import { SPACES, canTurn, hasChains, hasRods, hasTwoTypes, isActive, isSurface, minimises, touching } from '../scene.js';
 import { SURFACES } from '../surfaces.js';
 import { QUANTITIES, shownQuantity, usesAxesColours } from '../view/colour.js';
 import { controls, live, metrics } from './controls.js';
@@ -24,7 +24,7 @@ export function panels(app) {
     const { system: s } = app.scene, surface = SURFACES[s.space], two = hasTwoTypes(app.scene), most = isSurface(app.scene) ? 1.1 : 0.7;
     const place = (key, label, options) => slider('system', key, label, { onRelease: true, ...options });
     const size = () => app.viewer.fixed.size.map(([name, ...values]) => `${name} ${values.map((v) => format(v)).join(' × ')}`).join(', ');
-    panel.append(
+    panel.append(...[
       section('Space',
         select('system', 'space', 'Particles move', SPACES.map(([key, label]) => [key, SURFACES[key] ? `On a surface: ${label.toLowerCase()}` : label])),
         s.space === 'plane' && place('aspect', 'Width / height', { min: 0.25, max: 4, step: 0.05 }),
@@ -50,13 +50,16 @@ export function panels(app) {
           canTurn(app.scene) && app.scene.chains.tangent && slider('chains', 'tau', 'In a time of <i>τ</i>', { min: 0.01, max: 10, step: 0.01, hint: 'A chain whose particles push along it moves like a snake.' }),
           app.scene.chains.bond === 'fene' && help('FENE bonds break if they get longer than 1.5, and then the run stops. They need repulsion between the particles.'),
         ]),
+      s.space === 'plane' && !hasChains(app.scene) && section('Rods',
+        slider('rods', 'length', 'Length / width', { min: 1, max: 12, step: 0.5, onRelease: true, hint: 'With both round ends. At 1 the particles are round. SAMoS has rods in the plane only.' }),
+        hasRods(app.scene) && help('Rods push themselves along their axis. When they hit something, they turn.')),
       two && h('p', { class: 'help-text' }, `Type 1: ${app.viewer.fixed ? app.viewer.fixed.types.filter((t) => t === 1).length : ''}, type 2: ${app.viewer.fixed ? app.viewer.fixed.types.filter((t) => t === 2).length : ''} particles.`),
-    );
+    ].filter(Boolean));
   }
 
   // ---------------------------------------------------------------- Forces
   function forces(panel) {
-    const { forces: f, activity: a, alignment: l } = app.scene, two = hasTwoTypes(app.scene), turn = canTurn(app.scene);
+    const { forces: f, activity: a, alignment: l } = app.scene, two = hasTwoTypes(app.scene), turn = canTurn(app.scene), rods = hasRods(app.scene);
     const formulas = {
       soft: '<i>V</i> = ½ <i>k</i> (<i>R</i><sub>i</sub> + <i>R</i><sub>j</sub> − <i>r</i>)² &nbsp;if they overlap',
       wca: '<i>V</i> = 4<i>ε</i> [(<i>σ</i>/<i>r</i>)<sup>12</sup> − (<i>σ</i>/<i>r</i>)<sup>6</sup>] + <i>ε</i> &nbsp;up to 2<sup>1/6</sup><i>σ</i>',
@@ -65,6 +68,8 @@ export function panels(app) {
     panel.append(section('Forces between particles',
       select('forces', 'pair', 'Kind', [['none', 'None'], ['soft', 'Soft repulsion'], ['wca', 'Hard repulsion (WCA)'], ['lj', 'Lennard-Jones']]),
       formulas[f.pair] && h('p', { class: 'equation', html: formulas[f.pair] }),
+      formulas[f.pair] && rods && help('For rods <i>r</i> is the shortest distance between the lines in their middle. The force acts there, so it also turns the rods.'),
+      f.pair === 'soft' && rods && help('Soft rods can be pushed through each other if <i>k</i> is not much larger than the force of self-propulsion.'),
       f.pair === 'soft' && slider('forces', 'k', 'Stiffness <i>k</i>', { min: 0, max: 100, step: 1 }),
       ['wca', 'lj'].includes(f.pair) && slider('forces', 'epsilon', 'Strength <i>ε</i>', { min: 0, max: 10, step: 0.1 }),
       f.pair === 'lj' && slider('forces', 'cutoff', 'Cutoff <i>r</i><sub>cut</sub> / <i>σ</i>', { min: 1.13, max: 4, step: 0.01 })),
@@ -90,7 +95,8 @@ export function panels(app) {
         if (!isActive(app.scene)) return 'The particles do not push.';
         const v = Math.abs(activity.force || activity.force2) * (d.integrator === 'nvt' ? 1 / Math.max(1e-9, d.gamma) : d.mobility);
         return `Alone, a particle has the speed ${format(v)}${rate > 0 ? ` and gets ${format(v / rate)} diameters far before it has turned` : ' and never turns'}.`;
-      })),
+      }),
+      rods && app.scene.dynamics.temperature > 0 && status(() => `In thermal equilibrium rods of this length have a rotational diffusion of ${format(app.scene.dynamics.temperature * turning(app.scene))}.`)),
     section('Alignment with neighbours',
       choice('alignment', 'pair', 'Kind', [['none', 'None'], ['polar', 'Polar'], ['nematic', 'Nematic']]),
       l.pair !== 'none' && [
@@ -119,9 +125,10 @@ export function panels(app) {
       fire: 'Slides downhill to a minimum of the energy, and faster as long as it goes down. The time has no meaning here.',
     };
     panel.append(section('Motion',
-      select('dynamics', 'integrator', 'Integrator', [['brownian', 'Brownian dynamics'], ['nvt', 'NVT (velocity Verlet)'], ['fire', 'FIRE minimiser']]),
+      select('dynamics', 'integrator', 'Integrator', [['brownian', 'Brownian dynamics'], ...(hasRods(app.scene) ? [] : [['nvt', 'NVT (velocity Verlet)'], ['fire', 'FIRE minimiser']])]),
       equations[d.integrator] && h('p', { class: 'equation', html: equations[d.integrator] }),
       help(about[d.integrator]),
+      hasRods(app.scene) && help('Under a torque, a rod of length <i>l</i> turns with the mobility 12 <i>μ</i>/<i>l</i>², as if every part of it had the same friction. The other integrators are left out for rods: in SAMoS, NVT gives inertia to their motion but not to how they turn, and FIRE does not bring them to rest.'),
       d.integrator === 'brownian' && slider('dynamics', 'mobility', 'Mobility <i>μ</i>', { min: 0.01, max: 10, step: 0.01 }),
       d.integrator !== 'fire' && slider('dynamics', 'temperature', 'Temperature <i>T</i>', { min: 0, max: 5, step: 0.01, hint: 'In units of energy.' }),
       d.integrator === 'nvt' && slider('dynamics', 'gamma', 'Friction <i>γ</i>', { min: 0, max: 20, step: 0.1 }),
@@ -204,7 +211,7 @@ export function panels(app) {
       ['Largest cluster', now((s) => `${Math.round(s.largestCluster * s.particles)} particles`)],
       ['Closest pair', now((s) => s.closest)],
       ['Largest force', now((s) => s.maxForce)],
-    ]), help(`Two particles belong to one cluster if ${app.scene.forces.pair === 'soft' ? 'their centres are closer than the sum of their radii, so that they overlap' : `their centres are closer than ${touching(app.scene)} times the sum of their radii`}. ${isSurface(app.scene) ? 'Neighbours are particles with nobody in between: there is an empty circle through both of them, as in a Delaunay triangulation, and they are closer than 1.7 times that sum.' : 'Neighbours are closer than 1.4 times that sum.'}`)));
+    ]), help(`Two particles belong to one cluster if ${hasRods(app.scene) ? 'the lines in their middle' : 'their centres'} are closer than ${app.scene.forces.pair === 'soft' ? 'the sum of their radii, so that they overlap' : `${touching(app.scene)} times the sum of their radii`}. ${isSurface(app.scene) && !hasRods(app.scene) ? 'Neighbours are particles with nobody in between: there is an empty circle through both of them, as in a Delaunay triangulation, and they are closer than 1.7 times that sum.' : 'Neighbours are closer than 1.4 times that sum.'}`)));
 
     const bars = histogram(app), shown = shownQuantity(app.scene), counted = shown && !shown.types && !shown.chains && !usesAxesColours(app.scene);
     panel.append(h('section', { class: 'panel-section' },
@@ -281,7 +288,7 @@ export function panels(app) {
     }
     panel.append(h('section', { class: 'panel-section guide' },
       h('h2', {}, 'The model'),
-      rich('p', 'Particles are round. Each one has a position <b>r</b> and a direction <b>n</b>, along which it can push itself. They move in a flat periodic box, in space, or on a curved surface.'),
+      rich('p', 'Particles are round, or in the plane they can be rods. Each one has a position <b>r</b> and a direction <b>n</b>, along which it can push itself. They move in a flat periodic box, in space, or on a curved surface.'),
       rich('p', 'All lengths are in units of the diameter of a particle of type 1.'),
       h('h3', {}, 'Motion'),
       rich('p', 'd<b>r</b>/d<i>t</i> = <i>μ</i> ( <i>F</i> <b>n</b> + Σ <b>F</b><sub>ij</sub> ) + √(2<i>μT</i>) <b>ξ</b>', { class: 'equation' }),
@@ -290,6 +297,8 @@ export function panels(app) {
       rich('p', 'd<i>θ</i>/d<i>t</i> = torques + √(2<i>D</i><sub>r</sub>) <i>ξ</i>', { class: 'equation' }),
       rich('p', `The angle <i>θ</i> of <b>n</b> diffuses with the constant ${Dr}. Torques can align it with the neighbours or with the velocity of the particle itself. <b>Polar</b> alignment makes directions equal: <i>J</i> sin(<i>θ</i><sub>j</sub> − <i>θ</i><sub>i</sub>). <b>Nematic</b> alignment makes axes equal: <i>J</i> sin 2(<i>θ</i><sub>j</sub> − <i>θ</i><sub>i</sub>).`),
       rich('p', 'With <b>nematic</b> self-propulsion a particle moves back and forth along its axis. It reverses at random, on average after a time <i>τ</i>.'),
+      h('h3', {}, 'Rods'),
+      rich('p', 'A rod is a disc that has been moved along a line in the direction <b>n</b>. Two rods push each other where these lines are closest. If this is not in the middle of a rod, the force also turns it. A rod of length <i>l</i> turns with the mobility 12 <i>μ</i>/<i>l</i>², as if every part of it had the same friction.'),
       h('h3', {}, 'Curved surfaces'),
       rich('p', 'A surface is given by an equation <i>g</i>(<b>r</b>) = 0. After every step, particles are put back onto it, and velocities and directions are turned into the plane that touches it. Forces act along the straight line between particles, and only the part along the surface moves them.'),
       rich('p', 'The saddle has a rim, where particles are reflected. All other surfaces are closed or go on through the periodic boundary.'),

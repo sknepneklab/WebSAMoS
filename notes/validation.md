@@ -4,7 +4,7 @@
 
 ## The engine (`engine/tests`)
 
-Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, clusters, and errors that must not destroy the state. 935 checks, run natively and as WebAssembly.
+Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, distances between rods against a slow search and against the energy in SAMoS, clusters, and errors that must not destroy the state. 3624 checks, run natively and as WebAssembly.
 
 ## Physics (`tests/physics.mjs`)
 
@@ -17,6 +17,7 @@ Results that are known exactly:
 - energy conservation of velocity Verlet: the error shrinks by four if the time step is halved
 - FIRE: the known energy of 12 charges on a sphere (49.165253), and no forces left in dense systems
 - height under gravity, alignment of two particles, alignment with the own velocity
+- rods in thermal equilibrium: the same mean energy as in an independent Monte Carlo simulation, which fails if the rotation has the wrong noise. The difference shrinks with the time step: 2.3 % at 0.00125, 0.8 % at 0.0005, 0.6 % at 0.00025, with errors of 0.2 to 0.4 %
 - statistics of chains, pair distribution of a dilute gas
 - particles stay on every surface
 
@@ -26,7 +27,7 @@ Presses every button in every guide, and checks what the guides say, for instanc
 
 ## Against pysamos (`tests/export_cases.mjs`, `tests/compare_with_pysamos.py`)
 
-55 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better.
+61 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better.
 
 ## By hand
 

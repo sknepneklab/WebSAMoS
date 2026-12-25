@@ -86,11 +86,15 @@ public:
   static constexpr double NEAR = 1.4, REACH = 1.7, AWAY = 0.5;
   //! Particles closer than this many mean diameters belong to one cluster. What is right depends on the forces between them.
   void set_touching(double reach) { m_touching = reach; }
+  //! Particles are rods: discs of their radius, moved along a line of their length. Distances are then those of the lines.
+  //! SAMoS gives every particle a length, so it cannot be seen from the particles. Neighbours are closer than NEAR.
+  void set_rods(bool rods) { m_rods = rods; }
 
 private:
   struct State { std::vector<double> r, v, n;  std::vector<samos::Quaternion> q;  std::vector<int> image;  std::vector<double> omega; };
 
   double m_touching = 1.15;
+  bool m_rods = false;
   MessengerPtr m_msg;
   SystemPtr m_system;
   NeighbourListPtr m_nlist;
@@ -113,7 +117,8 @@ private:
   std::vector<double> unwrapped_exact() const;
   bool sound(std::string& reason) const;
   std::vector<double> mean_velocities() const;
-  //! Call f(i, j, dx, dy, dz, distance) for each pair closer than `reach` times the sum of the radii
+  //! Call f(i, j, dx, dy, dz, distance) for each pair closer than `reach` times the sum of the radii. For rods this is
+  //! the shortest way from one line to the other.
   template <typename F> void each_pair(double reach, F f) const;
   struct Pair { int i, j;  double x, y, z; };
   std::vector<Pair> neighbours() const;

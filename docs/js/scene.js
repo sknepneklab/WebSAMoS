@@ -23,6 +23,8 @@ export function defaultScene() {
     },
     // Chains of particles; a length of 1 means no chains.
     chains: { length: 1, bond: 'harmonic', stiffness: 100, bending: 0, tangent: true, tau: 0.1 },
+    // Rods in the plane: their length with both round ends, in units of their width. 1 means round particles.
+    rods: { length: 1 },
     forces: { pair: 'soft', k: 10, epsilon: 1, cutoff: 2.5, coulomb: 0, opposite: false, gravity: 0 },
     // force: strength of self-propulsion of type 1 and 2. tau: mean time between reversals if the activity is nematic.
     activity: { force: 1, force2: 0, kind: 'polar', tau: 1, Dr: 0.1 },
@@ -45,6 +47,7 @@ export const LIMITS = {
     length: [0.5, 50], height: [0, 2], width: [0.02, 0.2], neck: [1.01, 5],
   },
   chains: { length: [1, 200], stiffness: [0, 10000], bending: [0, 1000], tau: [0.001, 1000] },
+  rods: { length: [1, 15] },
   forces: { k: [0, 10000], epsilon: [0, 1000], cutoff: [1.13, 5], coulomb: [0, 1000], gravity: [-100, 100] },
   activity: { force: [-1000, 1000], force2: [-1000, 1000], tau: [0.001, 100000], Dr: [0, 1000] },
   alignment: { J: [-1000, 1000], range: [0.5, 5], tau: [0.001, 100000] },
@@ -74,7 +77,7 @@ const CHOICES = {
   },
 };
 
-export const GROUPS = ['system', 'chains', 'forces', 'activity', 'alignment', 'dynamics', 'view'];
+export const GROUPS = ['system', 'chains', 'rods', 'forces', 'activity', 'alignment', 'dynamics', 'view'];
 export const clone = (value) => JSON.parse(JSON.stringify(value));
 
 /** Fill a partial scene up with defaults and check it. Throws with a reason the user can read. */
@@ -107,6 +110,8 @@ export function readScene(source) {
 export const isSurface = ({ system }) => !['bulk', 'slab'].includes(system.space);
 export const hasTwoTypes = ({ system }) => system.fraction > 0 && system.fraction < 1;
 export const hasChains = ({ chains }) => chains.length > 1;
+/** SAMoS has rods in the plane. Chains and particles elsewhere are made of round particles. */
+export const hasRods = ({ system, chains, rods }) => system.space === 'plane' && chains.length === 1 && rods.length > 1;
 export const minimises = ({ dynamics }) => dynamics.integrator === 'fire';
 /** Can the particles turn? In three dimensions SAMoS turns them only together with Brownian motion. */
 export const canTurn = (scene) => !minimises(scene) && (isSurface(scene) || scene.dynamics.integrator === 'brownian');

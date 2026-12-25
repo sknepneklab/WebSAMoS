@@ -243,7 +243,7 @@ export class Viewer {
     if (this.shown.length < N) {
       this.shown = new Int32Array(N);
       this.alphas = new Uint8Array(N);
-      for (const part of [this.pieces.opaque, this.pieces.clear]) Object.assign(part, { ball: new Float32Array(4 * N), colour: new Uint32Array(N), way: new Float32Array(3 * N) });
+      for (const part of [this.pieces.opaque, this.pieces.clear]) Object.assign(part, { ball: new Float32Array(4 * N), colour: new Uint32Array(N), way: new Float32Array(3 * N), half: new Float32Array(N) });
     }
     const axis = { x: 0, y: 1, z: 2 }[view.slice] ?? -1, half = axis >= 0 ? this.half[axis] : 0;
     const low = (2 * Math.min(view.cutLow, view.cutHigh) - 1) * half - 1e-3, high = (2 * Math.max(view.cutLow, view.cutHigh) - 1) * half + 1e-3;
@@ -255,6 +255,7 @@ export class Viewer {
       part.ball[4 * m + 1] = p[3 * i + 1];
       part.ball[4 * m + 2] = p[3 * i + 2];
       part.ball[4 * m + 3] = fixed.radii[i] * view.size;
+      part.half[m] = this.#half(i);
       part.colour[m] = ((this.colours[i] & 0xffffff) | (alpha << 24)) >>> 0;
       if (n) for (let c = 0; c < 3; c++) part.way[3 * m + c] = n[3 * i + c];
     };
@@ -276,6 +277,17 @@ export class Viewer {
       behind.sort((i, j) => near[i] - near[j]);
       for (const i of behind) put(clear, i, this.alphas[i]);
     }
+  }
+
+  /** Half the length of the line in the middle of a rod, as it is drawn. 0 for round particles. */
+  #half(i) { return this.fixed.lines ? 0.5 * this.fixed.lines[i] * this.app.scene.view.size : 0; }
+
+  /** From the middle of a particle to the front end of that line, on the screen */
+  #ahead(i, s) {
+    const { fixed, camera: { axes: a }, frame: { directors: n } } = this;
+    if (!fixed.lines || !n) return [0, 0];
+    const l = this.#half(i) * s, [x, y, z] = [n[3 * i], n[3 * i + 1], n[3 * i + 2]];
+    return [l * (a[0] * x + a[1] * y + a[2] * z), -l * (a[3] * x + a[4] * y + a[5] * z)];
   }
 
   /** Tracked particles have colours that are easy to tell apart, in the order in which they were chosen. */
@@ -325,7 +337,7 @@ export class Viewer {
       unit = Math.max(1e-9, speeds[Math.floor(0.95 * (this.N - 1))]) / 2;
     }
     for (let m = 0; m < this.numShown; m++) {
-      const i = this.shown[m], back = velocity ? 0 : 1.15 * fixed.radii[i], ahead = velocity ? 1 / unit : back;
+      const i = this.shown[m], back = velocity ? 0 : 1.15 * fixed.radii[i] + (fixed.lines ? 0.5 * fixed.lines[i] : 0), ahead = velocity ? 1 / unit : back;
       if (velocity && Math.hypot(v[3 * i], v[3 * i + 1], v[3 * i + 2]) < 0.1 * unit) continue;
       for (let c = 0; c < 3; c++) {
         part.a[3 * part.n + c] = p[3 * i + c] - back * v[3 * i + c];
@@ -372,14 +384,16 @@ export class Viewer {
     painter.begin({ camera, paper: this.theme.paperParts, fog: [0.85 * view.fog, this.radius], reach: this.radius * (copies.length > 1 ? 3.2 : 1) + away + 3 });
 
     const mark = view.directors === 'mark' && this.frame.directors ? (scene.activity.kind === 'nematic' ? 2 : 1) : 0, { opaque, clear } = this.pieces;
-    if (opaque.n) painter.drawBalls(opaque, { mark, copies });
+    const draw = (part, how) => (fixed.lines ? painter.drawCapsules(part, how) : painter.drawBalls(part, how));
+    if (opaque.n) draw(opaque, { mark, copies });
     const { bonds, bonds2 } = this.pieces, radius = 0.24 * view.size + 0.03;
     bonds.n = bonds2.n = 0;
     if (view.bonds && fixed.bonds.length) this.#bonds();
     if (bonds.n) painter.drawRods(bonds, { radius, copies });
     if (['arrows', 'velocity'].includes(view.directors)) {
       this.#arrows();
-      if (this.pieces.arrows.n) painter.drawArrows(this.pieces.arrows, { head: 0.42, lift: 0.55 * view.size * fixed.largest * 2, ink: this.theme.inkParts, copies });
+      const slant = fixed.lines ? Math.max(0.1, Math.abs(camera.axes[8])) : 1;            // seen at an angle, there is more rod below its surface
+      if (this.pieces.arrows.n) painter.drawArrows(this.pieces.arrows, { head: 0.42, lift: (1.1 * view.size * fixed.largest) / slant, ink: this.theme.inkParts, copies });
     }
     if (view.box && (fixed.periodic || fixed.space === 'slab')) painter.drawLines(this.#boxLines(), { width: 1.4 * this.ratio, copies: HERE });
     if (this.trails.count > 1) {
@@ -396,7 +410,7 @@ export class Viewer {
       painter.drawSheet({ scale: fixed.scale, tint: this.theme.tint, line: this.theme.inkParts, opacity: view.surface, lines: view.grid && fixed.mesh.grid ? SURFACES[fixed.space].lines : [0, 0], low, high });
     }
     if (bonds2.n) painter.drawRods(bonds2, { radius, copies, clear: true });
-    if (clear.n) painter.drawBalls(clear, { mark, copies, clear: true });
+    if (clear.n) draw(clear, { mark, copies, clear: true });
 
     this.#drawAxes();
     this.#drawChosen();
@@ -431,7 +445,17 @@ export class Viewer {
     const { ink, camera, positions: p, fixed } = this, { view } = this.app.scene, { selection, labelled, followed } = this.app;
     const place = (i) => {
       const [x, y, near, s] = camera.toScreen(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
-      return s > 0 && this.alphas[i] ? { x, y, near, r: fixed.radii[i] * view.size * s } : null;
+      return s > 0 && this.alphas[i] ? { x, y, near, r: fixed.radii[i] * view.size * s, ahead: this.#ahead(i, s) } : null;
+    };
+    const ring = ({ x, y, ahead: [dx, dy] }, r) => {
+      const turn = Math.atan2(dy, dx);
+      ink.beginPath();
+      if (dx || dy) {                                 // around both ends of a rod
+        ink.arc(x + dx, y + dy, r, turn - TURN / 4, turn + TURN / 4);
+        ink.arc(x - dx, y - dy, r, turn + TURN / 4, turn + (3 * TURN) / 4);
+        ink.closePath();
+      } else ink.arc(x, y, r, 0, TURN);
+      ink.stroke();
     };
     ink.save();
     ink.lineWidth = 2.2;
@@ -439,17 +463,13 @@ export class Viewer {
       const at = place(i);
       if (!at) continue;
       ink.strokeStyle = this.theme.ember(at.near < -0.1 * this.radius && fixed.mesh ? 0.5 : 1);
-      ink.beginPath();
-      ink.arc(at.x, at.y, Math.max(3.5, at.r + 1.5), 0, TURN);
-      ink.stroke();
+      ring(at, Math.max(3.5, at.r + 1.5));
     }
     if (view.trails === 'chosen') for (const i of this.app.tracked) {
       const at = place(i);
       if (!at || selection.has(i)) continue;
       ink.strokeStyle = unpack(this.pathColour(i));
-      ink.beginPath();
-      ink.arc(at.x, at.y, Math.max(3, at.r), 0, TURN);
-      ink.stroke();
+      ring(at, Math.max(3, at.r));
     }
     if (view.labels !== 'none') {
       const ids = view.labels === 'all' ? this.shown.subarray(0, Math.min(this.numShown, MOST_LABELS)) : labelled;
@@ -482,7 +502,13 @@ export class Viewer {
     if (this.frame) for (let m = 0; m < this.numShown; m++) {
       const i = this.shown[m], [x, y, near, s] = camera.toScreen(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
       const r = Math.max(4, fixed.radii[i] * this.app.scene.view.size * s);
-      if (s > 0 && near > best && (x - sx) ** 2 + (y - sy) ** 2 < r * r) [particle, best] = [i, near];
+      if (!(s > 0 && near > best)) continue;
+      let ex = sx - x, ey = sy - y;
+      if (fixed.lines) {                              // from the closest point of the line in the middle of the rod
+        const [dx, dy] = this.#ahead(i, s), t = Math.max(-1, Math.min(1, (ex * dx + ey * dy) / Math.max(1e-9, dx * dx + dy * dy)));
+        [ex, ey] = [ex - t * dx, ey - t * dy];
+      }
+      if (ex * ex + ey * ey < r * r) [particle, best] = [i, near];
     }
     return { sx, sy, particle };
   }

@@ -13,6 +13,8 @@ export const REFERENCES = {
   sknepnek2015: ['Sknepnek & Henkes, “Active swarms on a sphere”, Phys. Rev. E 91, 022306 (2015)', '10.1103/PhysRevE.91.022306'],
   henkes2018: ['Henkes, Marchetti & Sknepnek, “Dynamical patterns in nematic active matter on a sphere”, Phys. Rev. E 97, 042605 (2018)', '10.1103/PhysRevE.97.042605'],
   chate2006: ['Chaté, Ginelli & Montagne, “Simple model for active nematics: Quasi-long-range order and giant fluctuations”, Phys. Rev. Lett. 96, 180602 (2006)', '10.1103/PhysRevLett.96.180602'],
+  peruani2006: ['Peruani, Deutsch & Bär, “Nonequilibrium clustering of self-propelled rods”, Phys. Rev. E 74, 030904 (2006)', '10.1103/PhysRevE.74.030904'],
+  bar2020: ['Bär, Großmann, Heidenreich & Peruani, “Self-propelled rods: insights and perspectives for active matter”, Annu. Rev. Condens. Matter Phys. 11, 441 (2020)', '10.1146/annurev-conmatphys-031119-050611'],
   bausch2003: ['Bausch, Bowick, Cacciuto, Dinsmore, Hsu, Nelson, Nikolaides, Travesset & Weitz, “Grain boundary scars and spherical crystallography”, Science 299, 1716 (2003)', '10.1126/science.1081160'],
   palacci2010: ['Palacci, Cottin-Bizonne, Ybert & Bocquet, “Sedimentation and effective temperature of active colloidal suspensions”, Phys. Rev. Lett. 105, 088304 (2010)', '10.1103/PhysRevLett.105.088304'],
   kremer1990: ['Kremer & Grest, “Dynamics of entangled linear polymer melts: A molecular-dynamics simulation”, J. Chem. Phys. 92, 5057 (1990)', '10.1063/1.458541'],

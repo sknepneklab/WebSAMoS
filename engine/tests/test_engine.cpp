@@ -44,7 +44,7 @@ namespace
     return "";
   }
 
-  struct P { double x, y, z, nx, ny, nz; int type = 1; double radius = 1.0; };
+  struct P { double x, y, z, nx, ny, nz; int type = 1; double radius = 1.0; double length = 1.0; };
 
   std::string configuration(double lx, double ly, double lz, bool periodic, const std::vector<P>& particles)
   {
@@ -56,7 +56,7 @@ namespace
     {
       const P& p = particles[i];
       s << (i ? "," : "") << "{\"id\":" << i << ",\"r\":[" << p.x << "," << p.y << "," << p.z << "],\"n\":[" << p.nx << "," << p.ny << ","
-        << p.nz << "],\"type\":" << p.type << ",\"radius\":" << p.radius << "}";
+        << p.nz << "],\"type\":" << p.type << ",\"radius\":" << p.radius << ",\"length\":" << p.length << "}";
     }
     s << "]}";
     return s.str();
@@ -250,6 +250,93 @@ int main()
       for (int i = 0; i < N; i++) if (count[i] != found[i]) wrong++;
       check(wrong <= 2, std::to_string(wrong) + " of 120 particles differ from the slow search, box " + std::to_string(side));      // it misses very short edges
     }
+  });
+
+  test("Distances between rods agree with SAMoS and with a slow search", []
+  {
+    RNG rng(11);
+    const double k = 10.0;
+    double worst = 0.0, slow = 0.0;
+    int touching = 0;
+    for (int n = 0; n < 3000; n++)
+    {
+      // Any two rods across the boundary; some of them are parallel, or almost
+      const double a = 2*M_PI*rng.drnd(), tilt[] = {0.0, 1e-7, 1e-3, 2*M_PI*rng.drnd(), 2*M_PI*rng.drnd(), M_PI}, b = a + tilt[n % 6];
+      P p{9.9, 1.0, 0, std::cos(a), std::sin(a), 0, 1, 0.5, 0.5 + 5*rng.drnd()}, q{-9.9 + 5*rng.drnd(), 1.0 + 5*(rng.drnd() - 0.5), 0, std::cos(b), std::sin(b), 0, 1, 0.3 + 0.4*rng.drnd(), 0.5 + 5*rng.drnd()};
+      Engine e;
+      e.create(configuration(20, 20, 10, true, {p, q}));
+      e.setup(model("plane", {}, {{"pair", "rod", {{"k", "10"}}}, STILL}, 8.0), 0.001);
+      e.set_rods(true);
+      const double size = p.radius + q.radius, found = e.status().closest*size;
+      double least = 1e9;
+      const double dx = q.x + 20 - p.x, dy = q.y - p.y;
+      for (int i = 0; i <= 200; i++) for (int j = 0; j <= 200; j++)
+      {
+        const double s = p.length*(i/200.0 - 0.5), t = q.length*(j/200.0 - 0.5);
+        least = std::min(least, std::hypot(dx + t*q.nx - s*p.nx, dy + t*q.ny - s*p.ny));
+      }
+      if (least < 1.4*size) slow = std::max(slow, std::max(found - least, least - found - 0.03));
+      const double energy = e.status().energy;
+      if (energy == 0.0) { check(found >= size - 1e-9, "rods without energy do not overlap"); continue; }
+      touching++;
+      worst = std::max(worst, std::fabs(size - std::sqrt(2*energy/k) - found));
+    }
+    check(touching > 500, std::to_string(touching) + " pairs of rods overlap");
+    // SAMoS takes rods with an angle below 1e-5 between them for parallel
+    close(worst, 0.0, 1e-6, "largest difference from the distance in the energy of SAMoS");
+    close(slow, 0.0, 1e-6, "distances are not longer than those of a search over points on both rods, and not much shorter");
+  });
+
+  test("Forces and torques on rods are the slope of the energy", []
+  {
+    RNG rng(12);
+    int compared = 0;
+    for (const char* name : {"rod", "ljrod"}) for (int n = 0; n < 400; n++)
+    {
+      const double a = 2*M_PI*rng.drnd(), b = 2*M_PI*rng.drnd(), h = 1e-6;
+      const P p{0, 0, 0, std::cos(a), std::sin(a), 0, 1, 0.5, 3.0}, q{4*(rng.drnd() - 0.5), 4*(rng.drnd() - 0.5), 0, std::cos(b), std::sin(b), 0, 1, 0.5, 2.0};
+      const pairs_type params = name[0] == 'r' ? pairs_type{{"k", "10"}} : pairs_type{{"epsilon", "1"}, {"sigma", "1"}, {"WCA", "true"}};
+      Engine e;
+      e.create(configuration(20, 20, 10, true, {p, q}));
+      const std::vector<Call> calls = model("plane", {}, {{"pair", name, params}, STILL, {"integrator", "brownian_align", {{"nu", "0"}, {"mur", "1"}, {"seed", "1"}}}}, 6.0);
+      e.setup(calls, 1e-7);
+      e.set_rods(true);
+      const double near = e.status().closest;
+      if (near < 0.7 || near > 0.98) continue;                    // crossed rods are pushed apart along their centres, which is no slope
+      auto energy = [&](double x, double y, double turn)
+      {
+        P o = q;
+        o.x += x;  o.y += y;  o.nx = std::cos(b + turn);  o.ny = std::sin(b + turn);
+        Engine other;
+        other.create(configuration(20, 20, 10, true, {p, o}));
+        other.setup(calls, 1e-7);
+        return other.status().energy;
+      };
+      const double fx = -(energy(h, 0, 0) - energy(-h, 0, 0))/(2*h), fy = -(energy(0, h, 0) - energy(0, -h, 0))/(2*h), torque = -(energy(0, 0, h) - energy(0, 0, -h))/(2*h);
+      close(e.values("force")[1], std::hypot(fx, fy), 1e-4*(1 + std::hypot(fx, fy)), std::string(name) + ": force");
+      check(e.run(1) == 1, "one step");
+      const std::string after = e.configuration("{}");                     // it has more digits than directors()
+      double nx = 0.0, ny = 0.0;
+      check(std::sscanf(after.c_str() + after.rfind("\"n\":[") + 5, "%lf,%lf", &nx, &ny) == 2, "the director can be read");
+      close((std::cos(b)*ny - std::sin(b)*nx)/1e-7, torque, 1e-3*(1 + std::fabs(torque)), std::string(name) + ": torque");
+      compared++;
+    }
+    check(compared > 100, std::to_string(compared) + " pairs compared");
+  });
+
+  test("Neighbours and clusters of rods", []
+  {
+    // Two pairs side by side and one alone; the centres of the first pair are far apart, but the rods touch.
+    Engine e;
+    e.create(configuration(40, 40, 10, true, {{0, 0, 0, 1, 0, 0, 1, 0.5, 4}, {3, 1.02, 0, -1, 0, 0, 1, 0.5, 4}, {0, 10, 0, 1, 0, 0, 1, 0.5, 4}, {0, 11.3, 0, 1, 0, 0, 1, 0.5, 4}, {10, -10, 0, 0, 1, 0, 1, 0.5, 4}}));
+    e.setup(model("plane", {}, {{"pair", "rod", {{"k", "10"}}}, STILL}, 6.0), 0.001);
+    e.set_rods(true);
+    std::vector<float> n = e.values("neighbours"), c = e.values("cluster"), order = e.values("order"), axes = e.values("nematic");
+    check(n == std::vector<float>({1, 1, 1, 1, 0}), "neighbours");
+    check(c == std::vector<float>({2, 2, 1, 1, 1}), "clusters: 1.02 is close enough, 1.3 is not");
+    close(order[0], -1.0, 1e-6, "antiparallel neighbours");
+    close(axes[0], 1.0, 1e-6, "with a common axis");
+    close(e.status().closest, 1.02, 1e-9, "closest");
   });
 
   test("Rotation around the centre and order on a sphere", []

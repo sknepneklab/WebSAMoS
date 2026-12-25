@@ -36,6 +36,11 @@ Object.assign(cases, {
   'fire-plane': { system: { particles: 300, packing: 0.9, spread: 0.2 }, dynamics: { integrator: 'fire', dt: 0.02 } },
   'fire-ellipsoid': { system: { space: 'ellipsoid', particles: 300, packing: 0.9, spread: 0.2 }, dynamics: { integrator: 'fire', dt: 0.02 } },
   'chains-rows': { system: { particles: 400, packing: 0.6, start: 'lattice' }, chains: { length: 20, bending: 10 }, forces: { pair: 'wca' }, activity: { force: 5 }, dynamics: { dt: 0.0005, temperature: 0.1 } },
+  'rods-hard-nematic': { system: { particles: 300, packing: 0.5 }, rods: { length: 5 }, forces: { pair: 'wca' }, activity: { kind: 'nematic', force: 2, tau: 0.02, Dr: 0.1 }, dynamics: { dt: 0.0001, temperature: 0.1 } },
+  'rods-attractive': { system: { particles: 300, packing: 0.4, fraction: 0.5, sizeRatio: 1.3 }, rods: { length: 3 }, forces: { pair: 'lj' }, activity: { force: 1, force2: 0 }, dynamics: { dt: 0.0001, temperature: 0.2 } },
+  'rods-two-lengths': { system: { particles: 400, packing: 0.8, fraction: 0.5, sizeRatio: 0.5, start: 'lattice', directors: 'aligned', spread: 0.2 }, rods: { length: 4 }, forces: { k: 20 }, activity: { force: 2, force2: 1, Dr: 0 }, dynamics: { dt: 0.002 } },
+  'rods-align': { system: { particles: 300, packing: 0.6 }, rods: { length: 4 }, forces: { k: 20 }, activity: { force: 1 }, alignment: { pair: 'polar', J: 1, range: 3, self: 'nematic', tau: 1, normalise: true }, dynamics: { dt: 0.002 } },
+  'rods-warm': { system: { particles: 300, packing: 0.5 }, rods: { length: 4 }, activity: { force: 0, Dr: 0.4 }, dynamics: { dt: 0.001, temperature: 0.5, mobility: 1.5 } },
   'crystal': { system: { space: 'bulk', particles: 256, packing: 0.4, start: 'lattice', directors: 'aligned' }, forces: { pair: 'wca' }, activity: { force: 10 }, dynamics: { dt: 0.0002, temperature: 0.1 } },
 });
 for (const example of EXAMPLES) cases[`example-${example.id}`] = example.scene;

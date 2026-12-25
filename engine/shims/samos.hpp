@@ -31,6 +31,8 @@
 #include "pair_soft_potential.hpp"
 #include "pair_lj_potential.hpp"
 #include "pair_coulomb_potential.hpp"
+#include "pair_rod_potential.hpp"
+#include "pair_ljrod_potential.hpp"
 #include "bond_harmonic_potential.hpp"
 #include "bond_fene_potential.hpp"
 #include "angle_cosine_potential.hpp"

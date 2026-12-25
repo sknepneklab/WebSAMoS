@@ -4,7 +4,7 @@
 
 import { Random } from './random.js';
 import { SURFACES, gradient, pointOn, project, unitSurface } from './surfaces.js';
-import { canTurn, hasChains, hasTwoTypes, isActive, isSurface, minimises } from './scene.js';
+import { canTurn, hasChains, hasRods, hasTwoTypes, isActive, isSurface, minimises } from './scene.js';
 
 const TOUCH = 2 ** (1 / 6);                 // the distance where the Lennard-Jones force is zero, in units of sigma
 const PAD = 0.5;                            // how much further the neighbour list reaches than the forces
@@ -13,12 +13,20 @@ const { PI, sqrt, max, min, abs, round, floor, ceil, hypot } = Math;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (a) => { const l = hypot(...a) || 1; return a.map((x) => x / l); };
 
-/** Range of the forces and torques that use the neighbour list */
-export function reach({ system, forces, alignment }) {
+/**
+ * How fast rods turn under a torque. A thin rod of length l whose every part has the same friction, 1/μ in total, has the
+ * friction l²/(12 μ) for turning around its middle.
+ */
+export const turning = ({ rods, dynamics }) => +((12 / rods.length ** 2) * dynamics.mobility).toPrecision(12);
+
+/** Range of the forces and torques that use the neighbour list, from centre to centre */
+export function reach(scene) {
+  const { system, forces, alignment } = scene;
   const two = system.fraction > 0, largest = two ? max(1, system.sizeRatio) : 1;
   const range = { none: 0, soft: largest * (1 + system.spread), wca: TOUCH * largest, lj: forces.cutoff * largest }[forces.pair];
+  const line = hasRods(scene) ? (scene.rods.length - 1) * largest : 0;                 // two rods that touch with their ends
   // Rounded up a little, so that the last digit cannot make it shorter than the cutoff of the force
-  return ceil(1000 * max(CONTACT * largest * (1 + system.spread), range, alignment.pair === 'none' ? 0 : alignment.range) + 1) / 1000;
+  return ceil(1000 * max(line + CONTACT * largest * (1 + system.spread), line + range, alignment.pair === 'none' ? 0 : alignment.range) + 1) / 1000;
 }
 
 /** Radii and types of all particles, chain by chain */
@@ -28,7 +36,9 @@ function species(scene, random, N) {
   const two = hasTwoTypes(scene);
   return Array.from({ length: N }, (_, i) => {
     const b = second[floor(i / n)];
-    return { type: b && two ? 2 : 1, radius: 0.5 * (b ? sizeRatio : 1) * (1 + spread * random.between(-1, 1)) };
+    const size = b ? sizeRatio : 1;
+    // line: from the centre of one round end to that of the other, which is what SAMoS calls the length of a rod
+    return { type: b && two ? 2 : 1, radius: 0.5 * size * (1 + spread * random.between(-1, 1)), line: hasRods(scene) ? +((scene.rods.length - 1) * size).toPrecision(12) : 0 };
   });
 }
 
@@ -37,27 +47,27 @@ function species(scene, random, N) {
  * of the space gives the rest. Returns { N, particles, box, periodic, constraint, size, unit, scale, area or volume }.
  */
 export function layout(scene) {
-  const { system, chains } = scene, random = new Random(system.seed);
+  const { system, chains } = scene, random = new Random(system.seed), rods = hasRods(scene);
   const n = chains.length, lattice = system.start === 'lattice' && ['plane', 'bulk'].includes(system.space);
   let N = max(1, round(system.particles / n)) * n, grid = null;
-  if (lattice && system.space === 'plane' && n === 1) {
+  if (lattice && system.space === 'plane' && n === 1 && !rods) {
     const rows = 2 * max(1, round(sqrt((N * 2) / (sqrt(3) * system.aspect)) / 2)), columns = max(2, round(N / rows));
     grid = { rows, columns };
     N = rows * columns;
-  } else if (lattice && n === 1) {
+  } else if (lattice && n === 1 && !rods) {
     grid = { side: max(1, round((N / 4) ** (1 / 3))) };
     N = 4 * grid.side ** 3;
   }
   const particles = species(scene, random, N), rcut = reach(scene), margin = rcut + PAD;
   const plan = { scene, random, N, particles, grid, rcut, periodic: true };
   if (isSurface(scene)) {
-    const area = particles.reduce((sum, p) => sum + PI * p.radius ** 2, 0) / system.packing;
+    const area = particles.reduce((sum, p) => sum + PI * p.radius ** 2 + 2 * p.radius * p.line, 0) / system.packing;
     plan.area = area;
     if (system.space === 'plane') {
       let aspect = system.aspect;
       if (grid) aspect = grid.columns / (grid.rows * sqrt(0.75));
-      if (lattice && n > 1) {                                       // chains in rows, all of them straight
-        const step = n - 1 + CONTACT, columns = max(1, round(sqrt(area * aspect) / step)), rows = max(1, ceil(N / n / columns));
+      if (lattice && (n > 1 || rods)) {                             // chains or rods in rows, all of them straight
+        const step = (rods ? max(...particles.map((p) => p.line)) : n - 1) + CONTACT, columns = max(1, round(sqrt(area * aspect) / step)), rows = max(1, ceil(N / n / columns));
         plan.grid = { rows, columns, step };
         aspect = (columns * step) ** 2 / area;
       }
@@ -107,6 +117,7 @@ export function problem(scene, { box, periodic, N }) {
   const range = reach(scene);
   if (periodic && min(...box) <= 2 * range)
     return `The box is too small: its shortest side is ${min(...box).toFixed(1)}, and the forces reach ${range.toFixed(1)}. Use more particles or a lower packing fraction.`;
+  if (hasRods(scene) && scene.dynamics.integrator !== 'brownian') return 'Rods need Brownian dynamics. In SAMoS, NVT gives inertia to their motion but not to how they turn, and FIRE does not bring them to rest.';
   if (scene.forces.coulomb > 0 && N > 5000) return 'With charges every particle feels all others. Use at most 5000 particles.';
   return '';
 }
@@ -163,7 +174,7 @@ export function place(plan) {
   const aligned = () => (system.directors === 'aligned' ? [1, 0, 0] : undefined);
   const positions = [], directors = [];
 
-  if (grid && n === 1) {
+  if (grid && n === 1 && !hasRods(scene)) {
     for (let i = 0; i < N; i++) {
       if (system.space === 'plane') {
         const row = floor(i / grid.columns), column = i % grid.columns;
@@ -175,12 +186,12 @@ export function place(plan) {
       }
       directors.push(direction(positions[i], aligned()));
     }
-  } else if (n === 1) {
+  } else if (n === 1 && !grid) {
     for (let i = 0; i < N; i++) {
       positions.push(into(point()));
       directors.push(direction(positions[i], aligned()));
     }
-  } else if (grid) {                                       // chains in rows
+  } else if (grid) {                                       // chains or rods in rows
     const shift = Array.from({ length: grid.rows }, () => random.next());
     for (let c = 0; c < N / n; c++) {
       const row = c % grid.rows, column = floor(c / grid.rows), back = system.directors !== 'aligned' && random.next() < 0.5;
@@ -226,12 +237,12 @@ export function place(plan) {
   return { positions, directors, direction };
 }
 
-/** The configuration in the JSON format of SAMoS */
-export function configuration(plan, { positions, directors }) {
+/** The configuration in the JSON format of SAMoS. swollen: how much wider than they are the particles are made. */
+export function configuration(plan, { positions, directors }, swollen = 1) {
   const { scene, N, particles, box, periodic } = plan, n = scene.chains.length;
   const out = {
     format: 'samos', schema_version: 1, box: { lengths: box, periodic },
-    particles: particles.map(({ type, radius }, i) => ({ id: i, type, r: positions[i], n: directors[i], radius, molecule: floor(i / n) })),
+    particles: particles.map(({ type, radius, line }, i) => ({ id: i, type, r: positions[i], n: directors[i], radius: radius * swollen, ...(line > 0 ? { length: line } : {}), molecule: floor(i / n) })),
   };
   if (n > 1) {
     // With FENE bonds the repulsion acts between bonded particles too, and keeps them from collapsing.
@@ -267,27 +278,31 @@ const frame = (scene, constraint) => [call('nlist', '', { rcut: reach(scene), pa
 
 /** Calls that push overlapping particles apart before the start */
 export function relaxation(scene, constraint) {
+  const move = call('integrator', 'brownian_pos', { mu: 1, temperature: 0, rng: 'none' });
+  // Rods have to turn as well, or they stay stuck across each other. push: how hard those are driven apart that cross.
+  if (hasRods(scene)) return { dt: 0.1, calls: [...frame(scene, constraint), call('pair', 'rod', { k: 1, push: 2 }), move, call('integrator', 'brownian_align', { nu: 0, mur: +(12 / scene.rods.length ** 2).toPrecision(12) })] };
   const bonds = hasChains(scene) ? [call('bond', 'harmonic', { k: 1, l_eq: 1 })] : [];
   // Particles that differ in size have their radii to go by; for the others the distance can be a little longer than contact.
   const push = scene.system.spread > 0 ? [call('pair', 'soft', { k: 1, use_particle_radii: true })]
     : [call('pair', 'soft', { k: 1, a: CONTACT }), ...(hasTwoTypes(scene) ? pairs(scene).map(([a, b]) => call('pair_params', 'soft', { type_1: a, type_2: b, k: 1, a: CONTACT * contact(scene, a, b) })) : [])];
-  return { dt: 0.1, calls: [...frame(scene, constraint), ...push, ...bonds, call('integrator', 'brownian_pos', { mu: 1, temperature: 0, rng: 'none' })] };
+  return { dt: 0.1, calls: [...frame(scene, constraint), ...push, ...bonds, move] };
 }
 
 /** All calls that set up the model of a scene. shift changes the random numbers. */
 export function modelCalls(scene, constraint, shift = 0) {
-  const { system, chains, forces, activity, alignment, dynamics } = scene, two = hasTwoTypes(scene), turn = canTurn(scene);
+  const { system, chains, forces, activity, alignment, dynamics } = scene, two = hasTwoTypes(scene), turn = canTurn(scene), rods = hasRods(scene);
   const seed = (k) => system.seed + 1 + k + 10 * shift;
   // If all particles are of type 2, they are the only type there is.
   const only = system.fraction === 1 ? system.sizeRatio : 1, size = (a, b) => (two ? contact(scene, a, b) : only);
   const calls = frame(scene, constraint);
 
-  if (forces.pair === 'soft') calls.push(call('pair', 'soft', { k: forces.k, use_particle_radii: true }));
+  if (forces.pair === 'soft') calls.push(rods ? call('pair', 'rod', { k: forces.k }) : call('pair', 'soft', { k: forces.k, use_particle_radii: true }));
   if (forces.pair === 'wca' || forces.pair === 'lj') {
     const range = (sigma) => (forces.pair === 'wca' ? { WCA: true } : { rcut: +(forces.cutoff * sigma).toPrecision(12) });
-    calls.push(call('pair', 'lj', { epsilon: forces.epsilon, sigma: size(1, 1), ...range(size(1, 1)), ...(forces.pair === 'lj' ? { shifted: true } : {}) }));
+    const name = rods ? 'ljrod' : 'lj';
+    calls.push(call('pair', name, { epsilon: forces.epsilon, sigma: size(1, 1), ...range(size(1, 1)), ...(forces.pair === 'lj' ? { shifted: true } : {}) }));
     if (two && system.sizeRatio !== 1)
-      for (const [a, b] of pairs(scene)) calls.push(call('pair_params', 'lj', { type_1: a, type_2: b, epsilon: forces.epsilon, sigma: size(a, b), ...range(size(a, b)) }));
+      for (const [a, b] of pairs(scene)) calls.push(call('pair_params', name, { type_1: a, type_2: b, epsilon: forces.epsilon, sigma: size(a, b), ...range(size(a, b)) }));
   }
   if (forces.coulomb > 0) {
     calls.push(call('pair', 'coulomb', { alpha: forces.coulomb, sigma: size(1, 1) }));
@@ -313,7 +328,7 @@ export function modelCalls(scene, constraint, shift = 0) {
 
   const { mobility, temperature, gamma, dt } = dynamics;
   // In SAMoS the angle spreads as nu t, and the usual definition is 2 Dr t.
-  const rotation = call('integrator', 'brownian_align', { seed: seed(1), nu: 2 * activity.Dr, mur: 1 });
+  const rotation = call('integrator', 'brownian_align', { seed: seed(1), nu: 2 * activity.Dr, mur: rods ? turning(scene) : 1 });
   if (minimises(scene)) calls.push(call('integrator', 'fire', { dt_max: +(10 * dt).toPrecision(12), f_tolerance: 1e-12, e_tolerance: 1e-15 }));     // FIRE of SAMoS slows particles down only until it reaches these
   else if (dynamics.integrator === 'nvt') {
     calls.push(call('integrator', 'langevin', { seed: seed(0), gamma, method: 'baoab', temperature_control: 'constant', min_val: temperature, max_val: temperature }));
@@ -339,7 +354,7 @@ export function fitStep(scene, before, other) {
 }
 
 export function suggestedStep(scene) {
-  const { chains, forces, activity, alignment, dynamics } = scene, { integrator, mobility, temperature, gamma } = dynamics;
+  const { chains, rods, forces, activity, alignment, dynamics } = scene, { integrator, mobility, temperature, gamma } = dynamics;
   const charged = forces.coulomb > 0, hard = ['wca', 'lj'].includes(forces.pair) || charged, bonded = hasChains(scene), fene = bonded && chains.bond === 'fene';
   const epsilon = max(['wca', 'lj'].includes(forces.pair) ? forces.epsilon : 0, charged ? max(1, forces.coulomb) : 0);
   const soft = forces.pair === 'soft' ? forces.k : 0, bond = bonded ? chains.stiffness : 0, bending = bonded ? chains.bending : 0;
@@ -369,6 +384,12 @@ export function suggestedStep(scene) {
     }
   }
   if (canTurn(scene)) {
+    if (hasRods(scene)) {                                  // the ends of a rod also move because it turns: how far under a force, and through noise
+      const arm = (rods.length - 1) / 2, give = mobility + turning(scene) * arm ** 2, shake = activity.Dr * arm ** 2, crowd = max(1, rods.length / 4);      // a long rod is squeezed by many others at once
+      limit(0.2, give * soft);
+      if (hard) limit(0.0005, give * crowd * (epsilon + temperature + push / 15));        // the harder they are pressed together, the stiffer they get
+      limit(hard ? 0.0003 : 0.002, mobility * temperature + shake);
+    }
     limit(0.02, activity.Dr);
     if (alignment.pair !== 'none') limit(0.03, abs(alignment.J));
     if (alignment.self !== 'none') limits.push(0.1 * alignment.tau);

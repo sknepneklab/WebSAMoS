@@ -3,7 +3,7 @@
 // Quantities with a natural reference value use two hues that meet at that value. Directions use a ramp that ends where
 // it starts, or in space the three primary colours for the three axes. All others use one ramp.
 
-import { hasChains, isSurface } from '../scene.js';
+import { hasChains, hasRods, isSurface } from '../scene.js';
 
 const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
 
@@ -59,7 +59,7 @@ export const QUANTITIES = {
   neighbours: { label: 'Number of neighbours', from: 'engine', steps: (scene) => (isSurface(scene) ? [[4, '≤4'], [5, '5'], [6, '6'], [7, '7'], [8, '≥8']] : null) },
   order: { label: 'Alignment with neighbours', range: [-1, 1], centre: 0, below: 'opposite', above: 'parallel', from: 'engine' },
   nematic: { label: 'Common axis with neighbours', range: [0, 1], from: 'engine' },
-  hexatic: { label: 'Sixfold order', symbol: 'ψ₆', range: [0, 1], from: 'engine', needs: isSurface },
+  hexatic: { label: 'Sixfold order', symbol: 'ψ₆', range: [0, 1], from: 'engine', needs: (scene) => isSurface(scene) && !hasRods(scene) },
   cluster: { label: 'Size of the cluster / N', range: [0, 1], from: 'engine' },
   chain: { label: 'Chain', chains: true, needs: hasChains },
   height: { label: 'Height', symbol: 'z', needs: (scene) => scene.system.space !== 'plane' },

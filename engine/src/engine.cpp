@@ -34,6 +34,20 @@ namespace
     double c = x*p.Nx + y*p.Ny + z*p.Nz;
     x -= c*p.Nx;  y -= c*p.Ny;  z -= c*p.Nz;
   }
+
+  //! Shortest way between the lines of two rods. (x, y, z) goes from centre to centre before, and from line to line after.
+  void between_rods(const Particle& p, const Particle& q, double& x, double& y, double& z)
+  {
+    const double a = 0.5*p.get_length(), b = 0.5*q.get_length();
+    const double c = p.nx*q.nx + p.ny*q.ny + p.nz*q.nz, u = x*p.nx + y*p.ny + z*p.nz, v = x*q.nx + y*q.ny + z*q.nz;
+    auto within = [](double s, double limit) { return std::min(limit, std::max(-limit, s)); };
+    // The squared distance is convex in the places s and t on the two lines: first without the ends, then one after the other.
+    const double det = 1.0 - c*c;
+    double s = det > 1e-12 ? within((u - c*v)/det, a) : 0.0;
+    const double t = within(c*s - v, b);
+    s = within(c*t + u, a);
+    x += t*q.nx - s*p.nx;  y += t*q.ny - s*p.ny;  z += t*q.nz - s*p.nz;
+  }
 }
 
 Engine::Engine() : m_msg(std::make_shared<Messenger>())
@@ -314,11 +328,15 @@ void Engine::bonds(std::vector<int>& out) const
 template <typename F> void Engine::each_pair(double reach, F f) const
 {
   const int N = m_system->size();
-  double L[3], largest = 0.0;
+  double L[3], largest = 0.0, longest = 0.0;
   this->box(L[0], L[1], L[2]);
   const bool wrap = m_system->get_periodic();
-  for (int i = 0; i < N; i++) largest = std::max(largest, m_system->get_particle(i).get_radius());
-  const double cut = 2.0*reach*largest;
+  for (int i = 0; i < N; i++)
+  {
+    largest = std::max(largest, m_system->get_particle(i).get_radius());
+    if (m_rods) longest = std::max(longest, m_system->get_particle(i).get_length());
+  }
+  const double cut = 2.0*reach*largest + longest;
   int n[3];
   for (int k = 0; k < 3; k++) n[k] = std::max(1, std::min(128, static_cast<int>(L[k]/cut)));
   auto cell = [&](const Particle& p)
@@ -365,8 +383,14 @@ template <typename F> void Engine::each_pair(double reach, F f) const
         const Particle& o = m_system->get_particle(j);
         double dx = o.x - p.x, dy = o.y - p.y, dz = o.z - p.z;
         m_system->apply_periodic(dx, dy, dz);
+        const double far = reach*(p.get_radius() + o.get_radius());
         double r = length(dx, dy, dz);
-        if (r < reach*(p.get_radius() + o.get_radius())) f(i, j, dx, dy, dz, r);
+        if (m_rods && r < far + 0.5*(p.get_length() + o.get_length()))
+        {
+          between_rods(p, o, dx, dy, dz);
+          r = length(dx, dy, dz);
+        }
+        if (r < far) f(i, j, dx, dy, dz, r);
       }
   }
 }
@@ -386,7 +410,7 @@ std::vector<int> Engine::clusters(std::vector<int>& sizes) const
 std::vector<Engine::Pair> Engine::neighbours() const
 {
   std::vector<Pair> pairs;
-  if (m_dimensions == 3)
+  if (m_dimensions == 3 || m_rods)
   {
     this->each_pair(NEAR, [&](int i, int j, double x, double y, double z, double) { pairs.push_back({i, j, x, y, z}); });
     return pairs;

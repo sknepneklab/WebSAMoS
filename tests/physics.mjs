@@ -2,7 +2,9 @@
 //
 //   node tests/physics.mjs [words in the names of the tests to run]
 
-import { advance, check, close, dot, mean, rows, runTests, simulate } from './common.mjs';
+import { Engine, advance, check, close, dot, mean, rows, runTests, simulate } from './common.mjs';
+import { turning } from '../docs/js/model.js';
+import { Random } from '../docs/js/random.js';
 import { SPACES } from '../docs/js/scene.js';
 import { SURFACES } from '../docs/js/surfaces.js';
 
@@ -199,6 +201,38 @@ const tests = {
     let top = 0, all = 0;
     for (let x = 0; x < PI; x += 1e-3) { top += cos(x) * exp(4 * cos(x)); all += exp(4 * cos(x)); }
     close('mean cosine of the angle in a stiff chain', mean(angles), top / all, 0.006);
+  },
+  'rods in equilibrium'() {
+    // If rods turn and move with the noise that belongs to the temperature, the mean energy is that of a Monte Carlo simulation. This one
+    // shares nothing with the engine, not even how it finds the distance of two rods. The engine goes on from its last state.
+    const length = 5, k = 10, T = 0.5, mobility = 1.5, n = 300, Dr = T * turning({ rods: { length }, dynamics: { integrator: 'brownian', mobility } });
+    const s = simulate({ system: { particles: n, packing: 0.3 }, rods: { length }, forces: { pair: 'soft', k }, activity: { force: 0, Dr }, dynamics: { dt: 0.0005, temperature: T, mobility } });
+    const [L] = s.plan.box, l = (length - 1) / 2, random = new Random(3), wrap = (x) => x - L * Math.round(x / L);
+    const state = rows(s.engine.positions()).map(([x, y]) => ({ x, y, a: 2 * PI * random.next() })), exact = [], found = [];
+    const toEnd = (x, y, u, v) => { const t = Math.max(-l, Math.min(l, x * u + y * v)); return hypot(x - t * u, y - t * v); };
+    const energy = (p, q) => {
+      const x = wrap(q.x - p.x), y = wrap(q.y - p.y);
+      if (x * x + y * y >= length ** 2) return 0;
+      const [u, v, a, b] = [cos(p.a), sin(p.a), cos(q.a), sin(q.a)], det = u * b - v * a;
+      if (abs(x * b - y * a) <= l * abs(det) && abs(x * v - y * u) <= l * abs(det)) return k / 2;                   // they cross
+      const r = Math.min(toEnd(x + l * a, y + l * b, u, v), toEnd(x - l * a, y - l * b, u, v), toEnd(l * u - x, l * v - y, a, b), toEnd(-l * u - x, -l * v - y, a, b));      // or an end is closest
+      return r < 1 ? (k / 2) * (1 - r) ** 2 : 0;
+    };
+    const of = (p, i) => state.reduce((sum, q, j) => (j === i ? sum : sum + energy(p, q)), 0), total = () => state.reduce((sum, p, i) => sum + of(p, i), 0) / 2;
+    for (let sweep = 0; sweep < 5000; sweep++) {
+      for (let i = 0; i < n; i++) {
+        const p = state[i], q = { x: p.x + random.between(-0.7, 0.7), y: p.y + random.between(-0.7, 0.7), a: p.a + random.between(-0.4, 0.4) };
+        if (random.next() < exp((of(p, i) - of(q, i)) / T)) state[i] = q;
+      }
+      if (sweep >= 1000 && sweep % 5 === 0) exact.push(total() / n);
+    }
+    const start = JSON.parse(s.engine.configuration('{}')), engine = new Engine();
+    start.particles.forEach((p, i) => { const { x, y, a } = state[i]; Object.assign(p, { r: [wrap(x), wrap(y), 0], n: [cos(a), sin(a), 0] }); });
+    const problem = engine.create(JSON.stringify(start)) || engine.setup(s.calls(), 0.0005);
+    if (problem) throw new Error(problem);
+    close('energy of one state in SAMoS', engine.status().energy, total(), 1e-9);
+    for (let i = 0; i < 1500; i++) { advance({ engine }, 100); found.push(engine.status().energy / n); }
+    close('mean energy of a rod', mean(found), mean(exact), 0.04 * mean(exact));
   },
   'pair distribution of a dilute gas'() {
     for (const [pair, potential] of [['wca', (r) => (r < 2 ** (1 / 6) ? 4 * (r ** -12 - r ** -6) + 1 : 0)], ['lj', (r) => (r < 2.5 ? 4 * (r ** -12 - r ** -6 - 2.5 ** -12 + 2.5 ** -6) : 0)], ['soft', (r) => (r < 1 ? 5 * (1 - r) ** 2 : 0)]]) {

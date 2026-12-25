@@ -1,6 +1,6 @@
 # Corrections to SAMoS
 
-Found while testing the engine against theory. They are nine commits of 25 December 2026 on the branch `pysamos` of SAMoS, from 90d4340 to bac7162. Versions up to 1ad6f34 do not have them. WebSAMoS uses bac7162.
+Found while testing the engine against theory. They are nine commits of 25 December 2026 on the branch `pysamos` of SAMoS, from 90d4340 to bac7162. Versions up to 1ad6f34 do not have them. WebSAMoS uses c70a381, which also has the corrections for rods below.
 
 | Commit | What was wrong | Affects |
 |---|---|---|
@@ -14,8 +14,19 @@ Found while testing the engine against theory. They are nine commits of 25 Decem
 | 09f805b | On a cylinder, crossings of the box were not counted and normals not updated | Unwrapped positions and normals on cylinders |
 | bac7162 | FIRE did not stop at minima on curved surfaces, because the force normal to the surface entered the power | `fire` on curved surfaces |
 
-The export says which of these a model needs. This list is tested: of 55 exported models, exactly the 19 with such a remark differ in the uncorrected version.
+The export says which of these a model needs. This list is tested: of 55 exported models without rods, exactly the 19 with such a remark differ in the uncorrected version. Of the six with rods, exactly the two with rods of different lengths differ between bac7162 and c70a381.
+
+## Corrections found with rods
+
+Three later commits of the same day on `pysamos`.
+
+| Commit | What was wrong | Affects |
+|---|---|---|
+| 2bbec41 | If two rods are parallel, `rod` and `ljrod` looked for the closest points from the end of the first rod. If this end is past the end of a shorter second rod, the distance came out too long, and a force was missing | Parallel rods of different lengths |
+| 0fb0dea | `langevin` computes the potential a second time in each step, and torques of rods were then counted twice | Rods with `langevin` and `brownian_align` |
+| c70a381 | The comments in `ajnematic` gave other formulas than the code. The torque is (**n**·**v**)(**n** × **v**)/τ, and with `normalise` this is divided by \|**v**\| once | Comments only |
 
 ## Not changed
 
-`ajnematic` with `normalise`: the torque is divided by |v| once, although it contains the velocity twice. It therefore still grows with the speed. The comment in the code also mentions a factor of 2 that the code does not have. This may be intended.
+- `fire` does not bring rods to rest (see [how it works](how-it-works.md)).
+- `brownian_rod` with `positional_noise` draws a random number of its own for x, y and z of the noise along the rod. The diffusion then depends on the direction of the rod in the box: along a rod at 45° it is half of what it should be, and across it too large. WebSAMoS does not use this integrator.

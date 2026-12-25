@@ -71,6 +71,46 @@ void main() {
   put(distant(colour, v.z), cover, v_colour.a);
 }`;
 
+// A particle in the form of a rod: a ball moved along a line. Rods live in the plane, which is drawn without perspective,
+// so all rays go straight down and only the direction of the rod matters. half_: half the length of the line.
+const CAPSULE_VERTEX = `${VIEW}
+in vec2 corner; in vec4 ball; in vec4 colour; in vec3 way; in float half_;
+flat out vec4 v_ball; flat out vec4 v_colour; flat out vec4 v_way; out vec2 v_at;
+void main() {
+  vec3 c = toView(ball.xyz), u = axes * way; float flat_ = length(u.xy);
+  vec2 along = flat_ > 1e-4 ? u.xy / flat_ : vec2(1.0, 0.0);
+  float s = ball.w + 3.0 / (zoom.y * size.y);          // one and a half pixels more, for smooth edges
+  v_at = corner.x * (half_ * flat_ + s) * along + corner.y * s * vec2(-along.y, along.x);
+  v_ball = vec4(c, ball.w); v_colour = colour; v_way = vec4(u, half_);
+  gl_Position = project(c + vec3(v_at, 0.0));
+}`;
+const CAPSULE_FRAGMENT = `${LIGHT}
+flat in vec4 v_ball; flat in vec4 v_colour; flat in vec4 v_way; in vec2 v_at;
+uniform int mark;                                       // 0: none, 1: one end, 2: both ends
+void main() {
+  vec3 u = v_way.xyz; float r = v_ball.w, l = v_way.w, flat2 = dot(u.xy, u.xy);
+  float near = flat2 > 1e-6 ? clamp(dot(v_at, u.xy) / flat2, -l, l) : 0.0, h = length(v_at - near * u.xy);
+  float cover = clamp((r - h) / max(1e-6, fwidth(h)) + 0.5, 0.0, 1.0);
+  if (cover <= 0.0) discard;
+  float s = u.z < 0.0 ? -l : l;                         // the ball at the place s of the line is the one that is seen
+  if (flat2 > 1e-6) {                                   // where the ray enters the endless cylinder around the line
+    float across = dot(v_at, vec2(-u.y, u.x)) / sqrt(flat2), up = sqrt(max(0.0, r * r - across * across) / flat2);
+    s = clamp(dot(v_at, u.xy) + up * u.z, -l, l);
+  }
+  vec2 off = v_at - s * u.xy; float d = length(off);
+  vec3 n = vec3(off, sqrt(max(0.0, r * r - d * d))) / max(r, d), at = s * u + r * n;
+  vec3 colour = v_colour.rgb;
+  if (mark > 0) {
+    float along = dot(at, u); if (mark == 2) along = abs(along);
+    float edge = max(1e-4 * r, fwidth(along)), light = dot(colour, vec3(0.299, 0.587, 0.114));
+    colour = mix(colour, light > 0.68 ? vec3(0.13, 0.15, 0.2) : vec3(1.0, 0.99, 0.96), 0.85 * smoothstep(-edge, edge, along - l - 0.05 * r));
+  }
+  colour = shade(colour, n) * (1.0 - 0.3 * smoothstep(0.8, 1.0, h / r));
+  vec3 v = v_ball.xyz + at;
+  gl_FragDepth = depthOf(v);
+  put(distant(colour, v.z), cover, v_colour.a);
+}`;
+
 // A line between two points with a width in pixels
 const LINE_VERTEX = `${VIEW}
 in vec2 corner; in vec3 a, b; in vec4 colour; uniform float width, lift;
@@ -193,6 +233,7 @@ export class Painter {
       return part;
     };
     this.balls = instanced(BALL_VERTEX, BALL_FRAGMENT, ['mark'], [['ball', 4], ['colour', 4, true], ['way', 3]]);
+    this.capsules = instanced(CAPSULE_VERTEX, CAPSULE_FRAGMENT, ['mark'], [['ball', 4], ['colour', 4, true], ['way', 3], ['half_', 1]]);
     this.lines = instanced(LINE_VERTEX, LINE_FRAGMENT, ['width', 'lift'], [['a', 3], ['b', 3], ['colour', 4, true]]);
     this.rods = instanced(ROD_VERTEX, ROD_FRAGMENT, ['radius'], [['a', 3], ['b', 3], ['colour', 4, true]]);
     this.arrows = instanced(ARROW_VERTEX, ARROW_FRAGMENT, ['lift', 'head', 'ink'], [['a', 3], ['b', 3]]);
@@ -312,6 +353,13 @@ export class Painter {
     this.#use(this.balls);
     this.gl.uniform1i(this.balls.at.mark, mark);
     this.#instances(this.balls, [ball.subarray(0, 4 * n), colour.subarray(0, n), way.subarray(0, 3 * n)], n, copies, clear);
+  }
+
+  /** Particles that are rods. half: half the distance between the centres of their two round ends. */
+  drawCapsules({ ball, colour, way, half, n }, { mark, copies, clear = false }) {
+    this.#use(this.capsules);
+    this.gl.uniform1i(this.capsules.at.mark, mark);
+    this.#instances(this.capsules, [ball.subarray(0, 4 * n), colour.subarray(0, n), way.subarray(0, 3 * n), half.subarray(0, n)], n, copies, clear);
   }
 
   drawLines({ a, b, colour, n }, { width, lift = 0, copies }) {

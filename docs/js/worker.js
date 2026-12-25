@@ -4,7 +4,7 @@
 // pile up.
 
 import createWebSAMoS from '../engine/websamos.mjs';
-import { isSurface } from './scene.js';
+import { hasRods, isSurface } from './scene.js';
 import { Simulation } from './simulation.js';
 
 const LONGEST_FRAME = 40;          // ms spent stepping before a frame is sent, whatever stepsPerFrame says
@@ -54,6 +54,7 @@ function fixed(take) {
   const { box, periodic, wrap, scale, height, area, volume, size, N } = plan;
   return {
     space: scene.system.space, box, periodic, wrap, scale, height, area, volume, size, N, radii, largest: radii.reduce((a, b) => Math.max(a, b)),
+    lines: hasRods(scene) ? Float32Array.from(plan.particles, (p) => p.line) : null,             // the straight part of rods
     types: take(engine.types()), molecules: take(engine.molecules()), bonds: take(engine.bonds()),
     mesh: plan.unit && {
       positions: Float32Array.from(plan.unit.positions), normals: plan.unit.normals.slice(), triangles: Uint32Array.from(plan.unit.triangles),
@@ -63,9 +64,9 @@ function fixed(take) {
 }
 
 function particle(i) {
-  const { engine } = simulation, one = (name) => engine.values(name)[i], three = (list) => [...list.subarray(3 * i, 3 * i + 3)];
+  const { engine, plan } = simulation, one = (name) => engine.values(name)[i], three = (list) => [...list.subarray(3 * i, 3 * i + 3)];
   return {
-    id: i, r: three(engine.positions()), n: three(engine.directors()), type: engine.types()[i], radius: engine.radii()[i], chain: engine.molecules()[i],
+    id: i, r: three(engine.positions()), n: three(engine.directors()), type: engine.types()[i], radius: engine.radii()[i], line: plan.particles[i].line, chain: engine.molecules()[i],
     speed: one('speed'), force: one('force'), neighbours: one('neighbours'), cluster: one('cluster'),
   };
 }
@@ -84,7 +85,7 @@ function sendFrame(extra = {}) {
     sentNumber = systemNumber;
   }
   frame.positions = take(engine.positions());
-  if (['mark', 'arrows'].includes(shown.directors) || ['direction', 'axis'].includes(shown.colour)) frame.directors = take(engine.directors());
+  if (hasRods(simulation.scene) || ['mark', 'arrows'].includes(shown.directors) || ['direction', 'axis'].includes(shown.colour)) frame.directors = take(engine.directors());
   if (shown.directors === 'velocity') frame.velocities = take(engine.velocities());
   if (['speed', 'force', 'neighbours', 'order', 'nematic', 'hexatic', 'cluster'].includes(shown.colour)) {
     frame.values = take(engine.values(shown.colour));
@@ -152,15 +153,16 @@ const commands = {
 
   /** Everything about all particles, for a file */
   table() {
-    const { engine, scene } = simulation, N = engine.status().particles, table = { id: Array.from({ length: N }, (_, i) => i) };
+    const { engine, scene, plan } = simulation, N = engine.status().particles, table = { id: Array.from({ length: N }, (_, i) => i) };
     table.type = [...engine.types()];
     table.radius = [...engine.radii()];
+    if (hasRods(scene)) table.length = plan.particles.map((p) => p.line + 2 * p.radius);      // with both round ends
     table.chain = [...engine.molecules()];
     for (const [name, list] of [['', 'positions'], ['unwrapped_', 'unwrapped'], ['n', 'directors'], ['v', 'velocities']]) {
       const values = engine[list]();
       'xyz'.split('').forEach((axis, k) => { table[name + axis] = Array.from({ length: N }, (_, i) => values[3 * i + k]); });
     }
-    for (const name of ['speed', 'force', 'neighbours', 'order', 'nematic', ...(isSurface(scene) ? ['hexatic'] : []), 'cluster']) table[name] = [...engine.values(name)];
+    for (const name of ['speed', 'force', 'neighbours', 'order', 'nematic', ...(isSurface(scene) && !hasRods(scene) ? ['hexatic'] : []), 'cluster']) table[name] = [...engine.values(name)];
     return table;
   },
 };

@@ -1,18 +1,22 @@
 // The Python script that goes on in pysamos, made from the same calls as the model on the page.
 
-import { hasChains, isSurface } from './scene.js';
+import { hasChains, hasRods, hasTwoTypes, isSurface } from './scene.js';
 
 const value = (v) => (v === true ? 'True' : v === false ? 'False' : typeof v === 'string' ? `'${v}'` : String(v));
 const listed = (params) => Object.entries(params).filter(([, v]) => v !== false).map(([key, v]) => `${key}=${value(v)}`);
 const written = (name, params) => [`'${name}'`, ...listed(params)].join(', ');
 
-/** What in this model came out wrong in the branch pysamos before the corrections of 25 December 2026 (commit bac7162) */
+const unequalRods = (scene) => hasRods(scene) && hasTwoTypes(scene) && scene.system.sizeRatio !== 1 && scene.forces.pair !== 'none';
+
+/** What in this model came out wrong in the branch pysamos before the corrections of 25 December 2026 (commit bac7162, and 2bbec41 for rods) */
 export function needsCorrections(scene, box, periodic, calls) {
   const list = [], find = (object, name) => calls.filter((c) => c.object === object && c.name === name);
   const other = (name) => [...find('pair', name), ...find('pair_params', name)].some((c) => c.params.sigma !== 1);
   if (scene.system.space === 'saddle') list.push('the constraint "saddle"');
   if (find('bond', 'fene').length) list.push('FENE bonds');
   if (other('lj')) list.push('Lennard-Jones and WCA forces for sigma other than 1');
+  if (other('ljrod')) list.push('Lennard-Jones and WCA forces between rods for sigma other than 1');
+  if (unequalRods(scene)) list.push('forces between parallel rods of different lengths');
   if (other('coulomb')) list.push('Coulomb repulsion at short distance for sigma other than 1');
   if (scene.dynamics.integrator === 'fire' && isSurface(scene) && scene.system.space !== 'plane') list.push('the FIRE minimiser on curved surfaces');
   if (scene.system.space === 'cylinder') list.push('positions without periodic wrapping on a cylinder');
@@ -35,7 +39,7 @@ export function pythonScript({ scene, calls, status, periodic, file, steps, ever
     '',
     `Keep this script and ${file} in one folder and run it with Python 3. It needs pysamos,`,
     'the Python interface of SAMoS (https://github.com/sknepneklab/SAMoS, branch pysamos).',
-    ...(corrections.length ? ['', 'IMPORTANT: this model needs pysamos of 25 December 2026 or later (commit bac7162). Older versions lack or', 'miscalculate:', ...corrections.map((c) => `  - ${c}`)] : []),
+    ...(corrections.length ? ['', `IMPORTANT: this model needs pysamos of 25 December 2026 or later (commit ${unequalRods(scene) ? '2bbec41' : 'bac7162'}). Older versions lack or`, 'miscalculate:', ...corrections.map((c) => `  - ${c}`)] : []),
     '"""', '',
     'import samos', '',
     `STEPS = ${steps}          # number of time steps`,

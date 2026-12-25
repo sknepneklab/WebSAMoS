@@ -25,6 +25,8 @@ void register_pair_potentials(PairPotentialMap& map)
   map["soft"] = factory<PairSoftPotentialPtr>();
   map["lj"] = factory<PairLJPotentialPtr>();
   map["coulomb"] = factory<PairCoulombPotentialPtr>();
+  map["rod"] = factory<PairRodPotentialPtr>();
+  map["ljrod"] = factory<PairLJRodPotentialPtr>();
 }
 
 void register_external_potentials(ExternalPotentialMap& map)

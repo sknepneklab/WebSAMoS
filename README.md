@@ -7,6 +7,7 @@ Active particles in the plane, in space and on curved surfaces, simulated in the
 ## What it does
 
 - **Spaces:** a flat periodic box, a three-dimensional periodic box, a box between two walls, and nine surfaces: sphere, ellipsoid, torus, saddle, hourglass, cylinder, bump, peanut and gyroid.
+- **Particles:** round ones of one or two types, chains, and in the plane rods.
 - **Activity:** polar or nematic self-propulsion, separately for two types of particles.
 - **Alignment:** polar or nematic, with neighbours or with the particle's own velocity.
 - **Forces:** soft repulsion, WCA, Lennard-Jones, Coulomb, gravity, and chains with harmonic or FENE bonds and bending stiffness.
@@ -14,7 +15,7 @@ Active particles in the plane, in space and on curved surfaces, simulated in the
 - **Picture:** in three dimensions, with transparency, slices, labels, paths, particles that can be hidden or followed, and colours for direction, speed, force, neighbours, order, clusters and more. Pictures can be saved at three times the size of the screen.
 - **Analysis:** order, clusters, displacement, energy, temperature, pair distribution and histograms.
 - **Export:** a JSON file and a Python script that go on in pysamos, tables of all particles, and the settings.
-- **Examples** with a guide: phase separation, active and passive mixtures, active polymers, active nematics, self-alignment, a flock in space, a swarm on a sphere, all surfaces, a crystal on a sphere, sedimentation, and droplets and salt.
+- **Examples** with a guide: phase separation, active and passive mixtures, active polymers, active nematics, active rods, self-alignment, a flock in space, a swarm on a sphere, all surfaces, a crystal on a sphere, sedimentation, and droplets and salt.
 
 The active vertex model of SAMoS is not included.
 

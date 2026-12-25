@@ -49,7 +49,7 @@ const buttons = (chosen) => () => {
       problem = '';
       try {
         const next = press(now, set), groups = Object.keys(set).map((path) => path.split('.')[0]);
-        if (groups.includes('system') || groups.includes('chains') || Object.hasOwn(set, 'forces.pair')) s.create(next); else s.apply(next);
+        if (['system', 'chains', 'rods'].some((g) => groups.includes(g)) || Object.hasOwn(set, 'forces.pair')) s.create(next); else s.apply(next);
         now = next;
         frame();
       } catch (error) { problem = error.message; }
@@ -118,6 +118,22 @@ runTests({
     say('polar order', polar, polar < 0.1);
     const noisy = status(run('nematic', 30, { 'activity.Dr': 1.5 })).nematic;
     say('nematic order with noise', noisy, noisy < 0.15);
+  },
+  rods() {
+    const measure = (set) => {
+      const s = run('rods', 50, set), top = largest(s, 20), near = (name) => mean([...s.engine.values(name)].filter(Number.isFinite));
+      return { top, same: near('order'), axis: near('nematic'), closest: status(s).closest };
+    };
+    const polar = measure({}), nematic = measure({ 'activity.kind': 'nematic' }), dense = measure({ 'activity.kind': 'nematic', 'system.packing': 0.8 }), round = measure({ 'rods.length': 1 });
+    say('polar rods: largest cluster', polar.top, polar.top > 0.15);
+    say('polar rods: neighbours point the same way', polar.same, polar.same > 0.5);
+    say('polar rods: closest pair, squeezed but not crossed', polar.closest, polar.closest > 0.3 && polar.closest < 0.85);
+    say('nematic rods: largest cluster', nematic.top, nematic.top < 0.07 && nematic.top < polar.top / 3);
+    say('nematic rods: neighbours point the same way', nematic.same, Math.abs(nematic.same) < 0.2);
+    say('nematic rods: neighbours have the same axis', nematic.axis, nematic.axis > 0.3);
+    say('the same, densely packed', dense.axis, dense.axis > 0.55 && Math.abs(dense.same) < 0.2);
+    say('round particles: neighbours point the same way', round.same, Math.abs(round.same) < 0.15);
+    say('round particles: largest cluster', round.top, round.top < polar.top);
   },
   selfalignment() {
     const s = run('selfalignment', 120), polar = status(s).polar, without = status(run('selfalignment', 60, { 'alignment.self': 'none' })).polar;

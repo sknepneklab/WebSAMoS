@@ -149,7 +149,7 @@ function overPicture(app) {
       title = `Particle ${ids[0]}`;
       if (p?.id === ids[0]) {
         const vector = (v) => v.slice(0, flat ? 2 : 3).map((x) => format(x, 2)).join(', ');
-        rows = [['type', String(p.type)], ['radius', format(p.radius)], ['speed', format(p.speed)], ['force', format(p.force)], ['neighbours', String(p.neighbours)],
+        rows = [['type', String(p.type)], ['radius', format(p.radius)], ...(p.line > 0 ? [['length', format(p.line + 2 * p.radius)]] : []), ['speed', format(p.speed)], ['force', format(p.force)], ['neighbours', String(p.neighbours)],
           ['cluster', String(p.cluster)], ...(hasChains(app.scene) ? [['chain', String(p.chain)]] : []), ['', `at (${vector(p.r)})${minimises(app.scene) ? '' : `, pointing along (${vector(p.n)})`}`]];
       }
     } else if (ids.length > 1) {

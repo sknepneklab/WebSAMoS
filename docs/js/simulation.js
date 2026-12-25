@@ -1,7 +1,7 @@
 // One simulation: the engine together with the scene it carries out. Used by the worker, and by the tests without a page.
 
-import { configuration, layout, modelCalls, place, problem, relaxation, startVelocities } from './model.js';
-import { touching } from './scene.js';
+import { CONTACT, configuration, layout, modelCalls, place, problem, relaxation, startVelocities } from './model.js';
+import { hasRods, touching } from './scene.js';
 
 const refuse = (reason) => { if (reason) throw new Error(reason); };
 
@@ -19,10 +19,15 @@ export class Simulation {
     const fresh = new this.engine.constructor();
     try {
       const at = place(plan);
-      refuse(fresh.create(JSON.stringify(configuration(plan, at))));
-      this.#pushApart(fresh, scene, plan);
+      const rods = hasRods(scene), swollen = rods ? CONTACT : 1;                                // the force that pushes rods apart ends at their contact
+      refuse(fresh.create(JSON.stringify(configuration(plan, at, swollen))));
+      fresh.setRods(rods);
+      this.#pushApart(fresh, scene, plan, swollen);
       const config = JSON.parse(fresh.configuration('{}'));
-      config.particles.forEach((p, i) => { p.n = at.direction(p.r, at.directors[i]); });      // as they were, but along the surface at the new place
+      config.particles.forEach((p, i) => {
+        p.radius = plan.particles[i].radius;
+        if (!rods) p.n = at.direction(p.r, at.directors[i]);                                    // as they were, but along the surface at the new place
+      });
       startVelocities(plan, config);
       refuse(fresh.create(JSON.stringify(config)));
       refuse(fresh.setup(modelCalls(scene, plan.constraint), scene.dynamics.dt));
@@ -36,22 +41,23 @@ export class Simulation {
   }
 
   /** Move particles apart that lie on each other. Strong repulsion would throw them across the system. */
-  #pushApart(engine, scene, plan) {
+  #pushApart(engine, scene, plan, swollen) {
     const { pair, coulomb } = scene.forces, chains = scene.chains.length > 1;
     if (pair === 'none' && coulomb === 0 && !chains) return;
     const { dt, calls } = relaxation(scene, plan.constraint);
     refuse(engine.setup(calls, dt));
-    if (pair === 'soft' && !chains) {                      // these may overlap; only the worst is evened out
+    const rods = hasRods(scene);
+    if (pair === 'soft' && !chains && !rods) {             // these may overlap; only the worst is evened out
       engine.run(300);
       return;
     }
-    const enough = scene.system.spread > 0 ? 0.97 : 0.985;
+    const enough = (pair === 'soft' && rods ? 0.8 : scene.system.spread > 0 ? 0.97 : 0.985) / swollen;       // no rods may cross
     let closest = 0;
     for (let i = 0; i < 80 && closest < enough; i++) {
       engine.run(100);
       closest = engine.status().closest;
     }
-    if (closest < 0.9 && pair !== 'soft' && !(pair === 'none' && coulomb === 0))
+    if (closest * swollen < 0.9 && pair !== 'soft' && !(pair === 'none' && coulomb === 0))
       throw new Error('The particles are packed too densely for a start at random. Lower the packing fraction, choose soft repulsion, or start in order.');
   }
 

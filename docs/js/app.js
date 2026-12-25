@@ -150,7 +150,7 @@ export class App {
     }
     if (key === 'space') this.#fitSpace(before);
     if (key !== 'dt') this.#fitStep(before, KINDS.includes(key));
-    const again = group === 'system' || (group === 'chains' && ['length', 'bond'].includes(key)) || (group === 'forces' && key === 'pair');
+    const again = ['system', 'rods'].includes(group) || (group === 'chains' && ['length', 'bond'].includes(key)) || (group === 'forces' && key === 'pair');
     if (again) this.reset();
     else {
       this.#sendSettings();
@@ -191,7 +191,8 @@ export class App {
     this.sending = true;
     while (this.unsent) {
       this.unsent = false;
-      await this.try(() => this.engine.send('settings', clone(this.scene)));
+      const sent = clone(this.scene);
+      if (await this.try(() => this.engine.send('settings', sent))) this.good = sent;
     }
     this.sending = false;
   }
@@ -278,7 +279,7 @@ export class App {
         await this.show();
         this.emit('graph');
       }
-      const again = groups.has('system') || groups.has('chains') || Object.hasOwn(set, 'forces.pair');
+      const again = groups.has('system') || groups.has('chains') || groups.has('rods') || Object.hasOwn(set, 'forces.pair');
       if (again) {
         if (!(await this.build())) return;
       } else if ([...groups].some((g) => g !== 'view')) {
