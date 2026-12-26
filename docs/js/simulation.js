@@ -24,7 +24,7 @@ export class Simulation {
       fresh.setRods(rods);
       this.#pushApart(fresh, scene, plan, swollen);
       const config = JSON.parse(fresh.configuration('{}'));
-      config.particles.forEach((p, i) => {
+      config.particles.slice(0, plan.N).forEach((p, i) => {
         p.radius = plan.particles[i].radius;
         if (!rods) p.n = at.direction(p.r, at.directors[i]);                                    // as they were, but along the surface at the new place
       });
@@ -48,7 +48,7 @@ export class Simulation {
     refuse(engine.setup(calls, dt));
     const rods = hasRods(scene);
     if (pair === 'soft' && !chains && !rods) {             // these may overlap; only the worst is evened out
-      engine.run(300);
+      engine.run(plan.wall ? 3000 : 300);                    // a dense packing in a box should not settle for long after the start
       return;
     }
     const enough = (pair === 'soft' && rods ? 0.8 : scene.system.spread > 0 ? 0.97 : 0.985) / swollen;       // no rods may cross

@@ -7,7 +7,7 @@ export default {
     activity: { force: 1, kind: 'nematic', tau: 1, Dr: 0.05 },
     alignment: { pair: 'nematic', J: 1, range: 1.5 },
     dynamics: { dt: 0.01, stepsPerFrame: 15 },
-    view: { colour: 'axis', directors: 'none', graph: 'nematic' },
+    view: { colour: 'axis', caps: false, graph: 'nematic' },
   },
   guide: {
     intro: 'These particles go back and forth along their axis, and they align their axes with those of their neighbours. There is order, but nobody leads.',

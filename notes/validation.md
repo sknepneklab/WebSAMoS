@@ -4,7 +4,7 @@
 
 ## The engine (`engine/tests`)
 
-Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, distances between rods against a slow search and against the energy in SAMoS, clusters, and errors that must not destroy the state. 3624 checks, run natively and as WebAssembly.
+Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, distances between rods against a slow search and against the energy in SAMoS, clusters, a wall that must not move or be counted, and errors that must not destroy the state. 3641 checks, run natively and as WebAssembly.
 
 ## Physics (`tests/physics.mjs`)
 
@@ -25,9 +25,16 @@ Results that are known exactly:
 
 Presses every button in every guide, and checks what the guides say, for instance that particles that turn rarely form clusters and those that turn often do not, that a swarm on a sphere leaves the poles empty, or that the charges on a sphere have 12 more fives than sevens.
 
+Active jamming is compared with Henkes, Fily and Marchetti (2011), with their numbers: 1000 particles in a round box, *v*₀ = 0.025 radii per *τ*, *µk* = 10, *σ* = 0.1.
+
+- The displacement stays small at packing fractions of 0.86 and 0.95 and grows without end at 0.6 and 0.8. The paper finds the change near 0.842.
+- At 0.95 the packing swings with a frequency of 0.25 (mean of 8 packings, 0.20 to 0.28). In 7 of them it lies among the 8 softest vibrations, and in one it is 10 % below the softest. `tests/modes.mjs` finds these vibrations from the contacts at rest, without any dynamics. These 8 of 2000 modes hold 76 % of the motion on average (47 to 85 %).
+- As in the paper, the frequency does not depend on *v*₀: it is the same within 10 % for a push 2.5 and 10 times weaker. The weakest one needs a time of about 3000 to settle.
+- With 300 particles the frequency is 1.60 ± 0.08 times higher than with 1000 (8 packings each). The line *N*^−0.3 in the paper gives 1.44, so the change with size is a little stronger here.
+
 ## Against pysamos (`tests/export_cases.mjs`, `tests/compare_with_pysamos.py`)
 
-61 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better.
+68 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better.
 
 ## By hand
 

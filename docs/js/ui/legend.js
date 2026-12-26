@@ -32,16 +32,21 @@ function labels({ quantity, scale }) {
   return [format(scale.low), scale.centre === undefined ? '' : format(scale.centre), format(scale.high)];
 }
 
+/** The kinds of arrows on the picture, as [colour, name] */
+const arrows = ({ viewer: { theme }, scene: { view } }) => [...(view.directors ? [[theme.ink(1), 'director']] : []), ...(view.velocities ? [[theme.fast(1), 'velocity']] : [])];
+const arrowKey = (list) => list.length > 0 && h('div', { class: 'legend__arrows' }, ...list.map(([colour, name]) =>
+  h('span', { html: `<svg viewBox="0 0 20 8" aria-hidden="true"><path d="M0 4 H14" stroke="${colour}" stroke-width="2"/><path d="M12 0.5 L20 4 L12 7.5 Z" fill="${colour}"/></svg>${name}` })));
+
 export function updateLegends(app) {
-  const item = active(app);
-  if (!item) return $('legends').replaceChildren();
+  const item = active(app), key = arrowKey(arrows(app));
+  if (!item) return $('legends').replaceChildren(...(key ? [h('div', { class: 'legend' }, key)] : []));
   const { quantity, table, swatches } = item;
   const title = h('div', { class: 'legend__title' }, quantity.label, quantity.symbol && h('span', {}, ` ${quantity.symbol}`));
   $('legends').replaceChildren(h('div', { class: 'legend' }, title, ...(swatches
     ? [h('div', { class: 'legend__steps' }, ...swatches.map(([colour, name]) => h('div', {}, h('i', { style: `background:${unpack(colour)}` }), name)))]
     : [h('div', { class: 'legend__bar', style: `background:${gradient(table)}` }),
       h('div', { class: 'legend__labels' }, ...labels(item).map((text) => h('span', {}, text))),
-      quantity.below && h('div', { class: 'legend__words' }, h('span', {}, quantity.below), h('span', {}, quantity.above))].filter(Boolean))));
+      quantity.below && h('div', { class: 'legend__words' }, h('span', {}, quantity.below), h('span', {}, quantity.above))].filter(Boolean)), ...(key ? [key] : [])));
 }
 
 /** Draw the legend and a line of text with the main settings into an exported picture. */
@@ -76,6 +81,22 @@ export function drawLegends(ink, app, canvas, ratio) {
     marks.forEach((mark, i) => {
       ink.textAlign = swatches ? 'center' : i === 0 ? 'left' : i === marks.length - 1 ? 'right' : 'center';
       ink.fillText(mark, swatches ? 22 + (180 * (i + 0.5)) / marks.length : 22 + (180 * i) / (marks.length - 1), 49);
+    });
+  }
+  const kinds = arrows(app);
+  if (kinds.length) {
+    const top = item ? 70 : 12;
+    ink.font = `11px ${font}`;
+    ink.textAlign = 'left';
+    box(12, top, 200, 22);
+    kinds.forEach(([colour, name], i) => {
+      const x = 22 + 90 * i, y = top + 11;
+      ink.fillStyle = ink.strokeStyle = colour;
+      ink.lineWidth = 2;
+      ink.beginPath(); ink.moveTo(x, y); ink.lineTo(x + 14, y); ink.stroke();
+      ink.beginPath(); ink.moveTo(x + 12, y - 3.5); ink.lineTo(x + 20, y); ink.lineTo(x + 12, y + 3.5); ink.fill();
+      ink.fillStyle = theme.ink(1);
+      ink.fillText(name, x + 26, top + 6);
     });
   }
   const { system, activity, dynamics } = app.scene, s = app.frame.status;

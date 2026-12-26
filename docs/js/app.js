@@ -7,7 +7,7 @@ import { EXAMPLES } from '../examples/index.js';
 import { EngineClient } from './engine-client.js';
 import { fitStep } from './model.js';
 import { needsCorrections, pythonScript } from './pysamos.js';
-import { FORMAT, VERSION, clone, defaultScene, isSurface, readScene } from './scene.js';
+import { FORMAT, VERSION, clone, defaultScene, isFlat, isSurface, readScene } from './scene.js';
 import { $, download, h } from './ui/dom.js';
 import { History } from './ui/graphs.js';
 import { icon } from './ui/icons.js';
@@ -161,10 +161,11 @@ export class App {
   }
 
   #changeView(key) {
-    if (key === 'perspective') this.viewer.camera.perspective = this.scene.view.perspective && this.scene.system.space !== 'plane';
+    if (key === 'perspective') this.viewer.camera.perspective = this.scene.view.perspective && !isFlat(this.scene);
     this.show();
-    if (['colour', 'directors', 'slice', 'trails', 'labels'].includes(key)) this.sidebar.renderPanel();
+    if (['colour', 'caps', 'directors', 'velocities', 'slice', 'trails', 'labels'].includes(key)) this.sidebar.renderPanel();
     if (key === 'graph') this.emit('graph');
+    this.emit('look');
   }
 
   /** A packing that is usual in the plane is far too dense in space, and the other way round. */
@@ -199,10 +200,10 @@ export class App {
 
   /** Tell the worker which values the picture needs. */
   async show() {
-    const { colour, directors, graph } = this.scene.view;
+    const { colour, caps, directors, velocities, graph } = this.scene.view;
     this.viewer.recolour();
     await this.engine.send('show', {
-      colour, directors, pairs: graph === 'pairs' || this.analysing === true, chosen: this.selection.size === 1 ? [...this.selection][0] : -1,
+      colour, directors: caps || directors, velocities, pairs: graph === 'pairs' || this.analysing === true, chosen: this.selection.size === 1 ? [...this.selection][0] : -1,
     });
   }
 
@@ -278,6 +279,7 @@ export class App {
       if (groups.has('view')) {
         await this.show();
         this.emit('graph');
+        this.emit('look');
       }
       const again = groups.has('system') || groups.has('chains') || groups.has('rods') || Object.hasOwn(set, 'forces.pair');
       if (again) {
@@ -363,7 +365,7 @@ export class App {
   // ------------------------------------------------------------------ tools
 
   /** What dragging does unless the tool has other plans: a flat system moves, all others turn. */
-  usualMove() { return this.scene.system.space === 'plane' ? 'move' : 'turn'; }
+  usualMove() { return isFlat(this.scene) ? 'move' : 'turn'; }
 
   useTool(tool) {
     this.tool.cancel?.();

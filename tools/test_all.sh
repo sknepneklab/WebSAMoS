@@ -31,7 +31,7 @@ part() {                                       # file, words
 export -f part
 {
   for words in "free polar" "free nematic" "diffusion on" "even spread" "directors on" "temperature" "energy" "FIRE" "height" "alignment" "chains" "rods" "pair dist" "stay"; do printf 'physics\0%s\0' "$words"; done
-  for words in "buttons one" "buttons two" "buttons three" "buttons four" mips mixture polymers nematic rods selfalignment bulk sphere surfaces thomson "sediment heavy" "sediment warm" lennardjones; do printf 'examples\0%s\0' "$words"; done
+  for words in "buttons one" "buttons two" "buttons three" "buttons four" mips mixture polymers nematic rods selfalignment jamming "swinging of a" "swinging of pack" bulk sphere surfaces thomson "sediment heavy" "sediment warm" lennardjones; do printf 'examples\0%s\0' "$words"; done
 } | xargs -0 -n 2 -P "$JOBS" bash -c 'part "$0" "$1" "$2"' "$logs" || failed=1
 
 if [ $# -gt 0 ]; then

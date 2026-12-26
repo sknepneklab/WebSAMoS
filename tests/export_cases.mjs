@@ -41,6 +41,10 @@ Object.assign(cases, {
   'rods-two-lengths': { system: { particles: 400, packing: 0.8, fraction: 0.5, sizeRatio: 0.5, start: 'lattice', directors: 'aligned', spread: 0.2 }, rods: { length: 4 }, forces: { k: 20 }, activity: { force: 2, force2: 1, Dr: 0 }, dynamics: { dt: 0.002 } },
   'rods-align': { system: { particles: 300, packing: 0.6 }, rods: { length: 4 }, forces: { k: 20 }, activity: { force: 1 }, alignment: { pair: 'polar', J: 1, range: 3, self: 'nematic', tau: 1, normalise: true }, dynamics: { dt: 0.002 } },
   'rods-warm': { system: { particles: 300, packing: 0.5 }, rods: { length: 4 }, activity: { force: 0, Dr: 0.4 }, dynamics: { dt: 0.001, temperature: 0.5, mobility: 1.5 } },
+  'disc-align-mixture': { system: { space: 'disc', particles: 300, packing: 0.8, fraction: 0.4, sizeRatio: 1.4, spread: 0.1 }, activity: { kind: 'nematic', force: 1, force2: 2, tau: 0.5, Dr: 0.1 }, alignment: { pair: 'nematic', J: 1, range: 1.5, self: 'polar', tau: 1 } },
+  'disc-lj': { system: { space: 'disc', particles: 300, packing: 0.4, fraction: 0.5, sizeRatio: 1.3 }, forces: { pair: 'lj', coulomb: 1, opposite: true }, activity: { force: 1, force2: 0 }, dynamics: { dt: 0.0002, temperature: 0.2 } },
+  'disc-nvt': { system: { space: 'disc', particles: 300, packing: 0.4 }, forces: { pair: 'wca' }, activity: { force: 1 }, dynamics: { integrator: 'nvt', dt: 0.002, temperature: 0.5, gamma: 1 } },
+  'disc-fire': { system: { space: 'disc', particles: 300, packing: 0.95, spread: 0.2 }, dynamics: { integrator: 'fire', dt: 0.02 } },
   'crystal': { system: { space: 'bulk', particles: 256, packing: 0.4, start: 'lattice', directors: 'aligned' }, forces: { pair: 'wca' }, activity: { force: 10 }, dynamics: { dt: 0.0002, temperature: 0.1 } },
 });
 for (const example of EXAMPLES) cases[`example-${example.id}`] = example.scene;

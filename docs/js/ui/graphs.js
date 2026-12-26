@@ -56,8 +56,8 @@ const course = (label, column, yLabel, options = {}, more = {}) => ({
   make: () => new LineGraph(`${label} against time`, { xLabel: 'time', yLabel, xName: 'time', yName: yLabel, ...options }),
   fill: (graph, app) => graph.set([app.history.column(column)]),
 });
-// On these surfaces particles can go round the origin in any direction.
-const round = ({ system }) => ['sphere', 'ellipsoid', 'torus', 'cylinder', 'hourglass', 'peanut'].includes(system.space);
+// Here particles can go round the origin in any direction.
+const round = ({ system }) => ['disc', 'sphere', 'ellipsoid', 'torus', 'cylinder', 'hourglass', 'peanut'].includes(system.space);
 const inertia = ({ dynamics }) => dynamics.integrator === 'nvt';
 
 // needs: a condition on the scene without which the graph says nothing

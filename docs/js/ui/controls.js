@@ -29,6 +29,14 @@ export function controls(app) {
     if (onRelease) range.addEventListener('change', () => apply(Number(range.value)));
     field.addEventListener('change', () => apply(field.value === '' ? NaN : Number(field.value)));
     display(read(group, key));
+    if (group === 'view') {                         // the same setting can also be changed on the toolbar
+      let used = false;
+      app.live.add(() => {
+        if (range.isConnected && document.activeElement !== field && Number(field.value) !== +Number(read(group, key)).toPrecision(6)) display(read(group, key));
+        used ||= range.isConnected;
+        return range.isConnected || !used;
+      });
+    }
     return h('div', { class: 'control' },
       h('label', { class: 'control__label', for: id }, h('span', { html: label })),
       h('div', { class: 'control__pair' }, range, field),

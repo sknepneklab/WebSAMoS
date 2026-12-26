@@ -376,6 +376,7 @@ export class Painter {
   }
 
   drawArrows({ a, b, n }, { head, lift, ink, copies }) {
+    if (!n) return;
     this.#use(this.arrows);
     this.gl.uniform1f(this.arrows.at.head, head);
     this.gl.uniform1f(this.arrows.at.lift, lift);

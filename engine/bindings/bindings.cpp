@@ -43,7 +43,7 @@ namespace
 
     int run(int n) { return m_engine.run(n); }
     void resetClock() { m_engine.reset_clock(); }
-  void setTouching(double reach) { m_engine.set_touching(reach); }
+    void setTouching(double reach) { m_engine.set_touching(reach); }
     void setRods(bool rods) { m_engine.set_rods(rods); }
     std::string message() const { return m_engine.message(); }
     std::string configuration(const std::string& metadata) const { return m_engine.configuration(metadata); }
@@ -57,7 +57,7 @@ namespace
       box.set(0, lx);  box.set(1, ly);  box.set(2, lz);
       out.set("box", box);
       out.set("periodic", m_engine.periodic());
-      out.set("particles", m_engine.size());
+      out.set("particles", m_engine.moving());
       out.set("time", m_engine.time());
       out.set("steps", static_cast<double>(m_engine.steps()));
       out.set("dimensions", m_engine.dimensions());

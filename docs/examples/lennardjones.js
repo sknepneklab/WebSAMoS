@@ -6,7 +6,7 @@ export default {
     forces: { pair: 'lj', epsilon: 1, cutoff: 2.5 },
     activity: { force: 0 },
     dynamics: { integrator: 'nvt', temperature: 0.42, gamma: 0.2, dt: 0.005, stepsPerFrame: 30 },
-    view: { colour: 'neighbours', directors: 'none', graph: 'energy' },
+    view: { colour: 'neighbours', caps: false, graph: 'energy' },
   },
   guide: {
     intro: 'Passive particles that attract each other, with inertia and at a fixed temperature. A gas that is cooled this far condenses into drops.',

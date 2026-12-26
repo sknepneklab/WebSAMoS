@@ -4,7 +4,7 @@
 // pile up.
 
 import createWebSAMoS from '../engine/websamos.mjs';
-import { hasRods, isSurface } from './scene.js';
+import { hasRods, isFlat, isSurface } from './scene.js';
 import { Simulation } from './simulation.js';
 
 const LONGEST_FRAME = 40;          // ms spent stepping before a frame is sent, whatever stepsPerFrame says
@@ -16,7 +16,7 @@ let running = false;
 let waiting = false;               // a frame is on its way to the page
 let scheduled = false;
 let stepsPerFrame = 10;
-let shown = { colour: 'type', directors: 'none', pairs: false, chosen: -1 };
+let shown = { colour: 'type', directors: false, velocities: false, pairs: false, chosen: -1 };
 let msPerStep = 0.1;
 let systemNumber = 0;
 let sentNumber = 0;
@@ -53,7 +53,7 @@ function fixed(take) {
   const { engine, plan, scene } = simulation, radii = engine.radii().slice();
   const { box, periodic, wrap, scale, height, area, volume, size, N } = plan;
   return {
-    space: scene.system.space, box, periodic, wrap, scale, height, area, volume, size, N, radii, largest: radii.reduce((a, b) => Math.max(a, b)),
+    space: scene.system.space, flat: isFlat(scene), wall: plan.wall ? { at: Float32Array.from(plan.wall.positions.flat()), radius: 0.5, edge: plan.radius + 1 } : null, box, periodic, wrap, scale, height, area, volume, size, N, radii, largest: radii.reduce((a, b) => Math.max(a, b)),
     lines: hasRods(scene) ? Float32Array.from(plan.particles, (p) => p.line) : null,             // the straight part of rods
     types: take(engine.types()), molecules: take(engine.molecules()), bonds: take(engine.bonds()),
     mesh: plan.unit && {
@@ -85,8 +85,8 @@ function sendFrame(extra = {}) {
     sentNumber = systemNumber;
   }
   frame.positions = take(engine.positions());
-  if (hasRods(simulation.scene) || ['mark', 'arrows'].includes(shown.directors) || ['direction', 'axis'].includes(shown.colour)) frame.directors = take(engine.directors());
-  if (shown.directors === 'velocity') frame.velocities = take(engine.velocities());
+  if (hasRods(simulation.scene) || shown.directors || ['direction', 'axis'].includes(shown.colour)) frame.directors = take(engine.directors());
+  if (shown.velocities) frame.velocities = take(engine.velocities());
   if (['speed', 'force', 'neighbours', 'order', 'nematic', 'hexatic', 'cluster'].includes(shown.colour)) {
     frame.values = take(engine.values(shown.colour));
     frame.valuesOf = shown.colour;

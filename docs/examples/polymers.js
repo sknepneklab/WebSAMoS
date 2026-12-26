@@ -7,7 +7,7 @@ export default {
     forces: { pair: 'wca', epsilon: 1 },
     activity: { force: 1, Dr: 0.1 },
     dynamics: { temperature: 0.1, dt: 0.0002, stepsPerFrame: 60 },
-    view: { colour: 'chain', directors: 'none' },
+    view: { colour: 'chain', caps: false },
   },
   guide: {
     intro: 'Sixty flexible chains of 25 particles. Every particle pushes along its chain, so that a chain follows its own head like a snake.',

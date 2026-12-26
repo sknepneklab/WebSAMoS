@@ -7,7 +7,7 @@ export default {
     forces: { pair: 'soft', k: 20 },
     activity: { force: 1, tau: 5, Dr: 0.01 },
     dynamics: { dt: 0.002, stepsPerFrame: 20 },
-    view: { colour: 'direction', graph: 'cluster' },
+    view: { colour: 'direction', arrows: 2, graph: 'cluster' },
   },
   guide: {
     intro: 'These particles are rods, and each pushes itself along its axis. No rule tells them to align. Their shape does it: a rod that runs into another one is turned until it lies along it.',

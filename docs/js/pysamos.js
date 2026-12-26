@@ -1,6 +1,6 @@
 // The Python script that goes on in pysamos, made from the same calls as the model on the page.
 
-import { hasChains, hasRods, hasTwoTypes, isSurface } from './scene.js';
+import { hasChains, hasRods, hasTwoTypes, isFlat, isSurface } from './scene.js';
 
 const value = (v) => (v === true ? 'True' : v === false ? 'False' : typeof v === 'string' ? `'${v}'` : String(v));
 const listed = (params) => Object.entries(params).filter(([, v]) => v !== false).map(([key, v]) => `${key}=${value(v)}`);
@@ -18,7 +18,7 @@ export function needsCorrections(scene, box, periodic, calls) {
   if (other('ljrod')) list.push('Lennard-Jones and WCA forces between rods for sigma other than 1');
   if (unequalRods(scene)) list.push('forces between parallel rods of different lengths');
   if (other('coulomb')) list.push('Coulomb repulsion at short distance for sigma other than 1');
-  if (scene.dynamics.integrator === 'fire' && isSurface(scene) && scene.system.space !== 'plane') list.push('the FIRE minimiser on curved surfaces');
+  if (scene.dynamics.integrator === 'fire' && isSurface(scene) && !isFlat(scene)) list.push('the FIRE minimiser on curved surfaces');
   if (scene.system.space === 'cylinder') list.push('positions without periodic wrapping on a cylinder');
   const { rcut, pad } = calls[0].params;
   if (periodic && scene.system.space !== 'plane' && Math.min(...box) < 3 * (rcut + pad)) list.push('neighbours in a box less than three cells wide');
@@ -47,6 +47,7 @@ export function pythonScript({ scene, calls, status, periodic, file, steps, ever
     `msg = samos.Messenger('${name}.msg')`,
     '# The box, the particles, and bonds if there are any',
     `sys = samos.System('${file}', messenger=msg)`,
+    ...find('group').flatMap((c) => ['# The particles of the wall are not in this group, so nothing moves them.', `sys.add_group(${written(c.name, c.params)})`]),
     `nlist = samos.NeighbourList(sys, ${listed(nlist.params).join(', ')})`, '',
     'constraints = samos.Constrainer(sys)',
     ...find('constraint').map((c) => `constraints.add(${written(c.name, c.params)})`), '',
@@ -61,6 +62,7 @@ export function pythonScript({ scene, calls, status, periodic, file, steps, ever
   if (aligned)
     lines.push('aligner = samos.Aligner(sys)',
       ...find('pair_align').map((c) => `aligner.add_pair('${c.name}', nlist${listed(c.params).map((x) => `, ${x}`).join('')})`),
+      ...find('pair_align_params').map((c) => `aligner.set_pair_params(${written(c.name, c.params)})`),
       ...find('external_align').map((c) => `aligner.add_external(${written(c.name, c.params)})`), '');
   lines.push(`integrators = samos.IntegratorManager(sys, constraints, ${objects})`, `integrators.set_dt(${dynamics.dt})`);
   if (find('integrator').some((c) => c.name === 'brownian_align')) lines.push('# In SAMoS nu is twice the rotational diffusion constant.');

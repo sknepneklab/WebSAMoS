@@ -3,7 +3,7 @@
 import { EXAMPLES } from '../../examples/index.js';
 import { suggestedStep, turning } from '../model.js';
 import { REFERENCES } from '../references.js';
-import { SPACES, canTurn, hasChains, hasRods, hasTwoTypes, isActive, isSurface, minimises, touching } from '../scene.js';
+import { SPACES, canTurn, hasChains, hasRods, hasTwoTypes, isActive, isFlat, isSurface, minimises, touching } from '../scene.js';
 import { SURFACES } from '../surfaces.js';
 import { QUANTITIES, shownQuantity, usesAxesColours } from '../view/colour.js';
 import { controls, live, metrics } from './controls.js';
@@ -33,7 +33,7 @@ export function panels(app) {
         h('p', { class: 'help-text' }, live(app, () => (app.viewer.fixed ? `${size()}. The size follows from the number of particles and the packing fraction.` : '')))),
       section('Particles',
         place('particles', 'Number of particles', { min: 10, max: 6000, step: 10 }),
-        place('packing', 'Packing fraction <i>φ</i>', { min: 0.01, max: most, step: 0.01, hint: isSurface(app.scene) ? 'Area of all particles divided by the area of the surface.' : 'Volume of all particles divided by the volume of the box.' }),
+        place('packing', 'Packing fraction <i>φ</i>', { min: 0.01, max: most, step: 0.01, hint: s.space === 'disc' ? 'Area of all particles divided by the area inside the wall.' : isSurface(app.scene) ? 'Area of all particles divided by the area of the surface.' : 'Volume of all particles divided by the volume of the box.' }),
         place('spread', 'Spread of the sizes', { min: 0, max: 0.4, step: 0.01, hint: 'Radii differ by up to this fraction. Only soft repulsion takes notice of it.' }),
         place('fraction', 'Share of type 2', { min: 0, max: 1, step: 0.01, hint: 'Particles of type 2 can have another size and another activity.' }),
         s.fraction > 0 && place('sizeRatio', 'Size of type 2 / type 1', { min: 0.5, max: 2, step: 0.05 }),
@@ -51,7 +51,7 @@ export function panels(app) {
           app.scene.chains.bond === 'fene' && help('FENE bonds break if they get longer than 1.5, and then the run stops. They need repulsion between the particles.'),
         ]),
       s.space === 'plane' && !hasChains(app.scene) && section('Rods',
-        slider('rods', 'length', 'Length / width', { min: 1, max: 12, step: 0.5, onRelease: true, hint: 'With both round ends. At 1 the particles are round. SAMoS has rods in the plane only.' }),
+        slider('rods', 'length', 'Length / width', { min: 1, max: 12, step: 0.5, onRelease: true, hint: 'With both round ends. At 1 the particles are round. Rods need the periodic plane.' }),
         hasRods(app.scene) && help('Rods push themselves along their axis. When they hit something, they turn.')),
       two && h('p', { class: 'help-text' }, `Type 1: ${app.viewer.fixed ? app.viewer.fixed.types.filter((t) => t === 1).length : ''}, type 2: ${app.viewer.fixed ? app.viewer.fixed.types.filter((t) => t === 2).length : ''} particles.`),
     ].filter(Boolean));
@@ -77,7 +77,7 @@ export function panels(app) {
       slider('forces', 'coulomb', 'Strength of the Coulomb force', { min: 0, max: 50, step: 0.5, hint: 'Every particle feels all others, which takes time. Use up to about 1000 particles.' }),
       f.coulomb > 0 && two && checkbox('forces', 'opposite', 'Type 2 has the opposite charge'),
       f.coulomb > 0 && help('In a periodic box each particle feels the nearest image of the others. There is no Ewald sum. SAMoS adds a short-range repulsion, so that opposite charges cannot fall into each other.')),
-    section('Gravity', slider('forces', 'gravity', 'Strength <i>g</i>', { min: 0, max: 10, step: 0.05, hint: app.scene.system.space === 'plane' ? 'Acts along <i>z</i>, so it does nothing in the plane.' : 'Pulls particles down along <i>z</i>.' })));
+    section('Gravity', slider('forces', 'gravity', 'Strength <i>g</i>', { min: 0, max: 10, step: 0.05, hint: isFlat(app.scene) ? 'Acts along <i>z</i>, so it does nothing in the plane.' : 'Pulls particles down along <i>z</i>.' })));
 
     if (!turn) {
       panel.append(section('Self-propulsion', help(minimises(app.scene) ? 'FIRE only looks for a minimum of the energy. There is no activity, no alignment and no noise.'
@@ -150,7 +150,7 @@ export function panels(app) {
 
   // --------------------------------------------------------------- Display
   function display(panel) {
-    const { view, system: { space } } = app.scene, two = hasTwoTypes(app.scene), surface = !!SURFACES[space], flat = space === 'plane';
+    const { view, system: { space } } = app.scene, two = hasTwoTypes(app.scene), surface = !!SURFACES[space], flat = isFlat(app.scene);
     const held = h('input', { type: 'checkbox', onchange: () => app.hold(held.checked) }), quantity = shownQuantity(app.scene);
     held.checked = app.viewer.scale.held;
     const count = (what) => live(app, () => String(app[what].size));
@@ -164,13 +164,18 @@ export function panels(app) {
           h('label', { class: 'checkbox' }, held, 'Keep the present colour range'),
         ],
         select('view', 'background', 'Background', [['paper', 'Paper'], ['white', 'White'], ['black', 'Black']])),
+      section('Directors and velocities',
+        checkbox('view', 'directors', 'Directors as arrows'),
+        checkbox('view', 'velocities', 'Velocities as arrows'),
+        view.velocities && slider('view', 'arrows', 'Length of the velocity arrows', { min: 0.2, max: 5, step: 0.1 }),
+        view.velocities && status(() => `An arrow one diameter long stands for a speed of ${format(app.viewer.speedUnit / app.scene.view.arrows)}.`),
+        checkbox('view', 'caps', 'A cap on the front of each particle')),
       section('Particles',
         two && h('div', { class: 'action-row' }, checkbox('view', 'show1', 'Type 1'), checkbox('view', 'show2', 'Type 2')),
         slider('view', 'opacity', two ? 'Opacity of type 1' : 'Opacity', percent),
         two && slider('view', 'opacity2', 'Opacity of type 2', percent),
         slider('view', 'others', 'Opacity of all but the chosen ones', { ...percent, hint: 'Chosen are the selected particles, or else those that are tracked or labelled.' }),
         slider('view', 'size', 'Drawn size', { min: 0.1, max: 1.5, step: 0.05 }),
-        select('view', 'directors', 'Direction', [['none', 'Not shown'], ['mark', 'A cap in front'], ['arrows', 'Arrows'], ['velocity', 'Velocity, as arrows']]),
         hasChains(app.scene) && checkbox('view', 'bonds', 'Bonds')),
       section('Chosen particles',
         help('Click a particle to select it, and hold Shift to add more. With the loop you select a region. Then track, label, hide or follow what is selected. The tools at the right do the same with one click.'),
@@ -190,8 +195,8 @@ export function panels(app) {
         (!flat || view.fog !== 0.3) && slider('view', 'fog', 'Fade with distance', percent),
         surface && slider('view', 'surface', 'Opacity of the surface', percent),
         surface && SURFACES[space].lines[0] > 0 && checkbox('view', 'grid', 'Lines on the surface'),
-        (!surface || SURFACES[space].wrap) && checkbox('view', 'box', space === 'slab' ? 'Box and walls' : 'Periodic box'),
-        flat && checkbox('view', 'copies', 'Periodic copies')),
+        (!surface || SURFACES[space].wrap) && checkbox('view', 'box', space === 'disc' ? 'Wall' : space === 'slab' ? 'Box and walls' : 'Periodic box'),
+        space === 'plane' && checkbox('view', 'copies', 'Periodic copies')),
       section('Cut',
         select('view', 'slice', 'Show only a slice', [['none', 'No'], ['x', 'Across x'], ['y', 'Across y'], ...(flat ? [] : [['z', 'Across z']])]),
         view.slice !== 'none' && [slider('view', 'cutLow', 'From', percent), slider('view', 'cutHigh', 'To', percent)]),
@@ -223,7 +228,7 @@ export function panels(app) {
       const graph = spec.make();
       panel.append(h('section', { class: 'panel-section' }, h('h2', {}, spec.label), graph.element, graphKey(spec),
         key === 'msd' && rows(button('Start measuring from now', () => app.measureAgain())),
-        key === 'pairs' && help(`An average over the run since the last change. ${isSurface(app.scene) && app.scene.system.space !== 'plane' ? 'Distances are straight lines through space, so it is only exact for distances much smaller than the surface.' : app.scene.system.space === 'slab' ? 'Near the walls there are fewer neighbours, so it falls below 1 at large distance.' : ''}`)));
+        key === 'pairs' && help(`An average over the run since the last change. ${app.scene.system.space === 'disc' ? 'Near the wall there are fewer neighbours, so it falls below 1 at large distance.' : isSurface(app.scene) && !isFlat(app.scene) ? 'Distances are straight lines through space, so it is only exact for distances much smaller than the surface.' : app.scene.system.space === 'slab' ? 'Near the walls there are fewer neighbours, so it falls below 1 at large distance.' : ''}`)));
       app.shownGraphs.add({ element: graph.element, refresh: () => spec.fill(graph, app) });
     }
   }

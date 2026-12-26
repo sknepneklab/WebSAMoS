@@ -8,6 +8,8 @@
   --particle-1: #d9803f;
   --particle-2: #7f9db8;
   --surface-tint: #b9ae98;
+  --velocity: #cf222e;
+  --wall: #77736b;
 }
 
 :root[data-theme="dark"] {
@@ -17,6 +19,8 @@
   --particle-1: #e08a48;
   --particle-2: #6d8cab;
   --surface-tint: #5b6b80;
+  --velocity: #ff5a4f;
+  --wall: #7d8794;
 }
 
 [hidden] { display: none !important; }
@@ -119,6 +123,9 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--color-accent-s
 .legend__bar--line { height: 5px; }
 .legend__labels, .legend__words { display: flex; justify-content: space-between; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .legend__words { margin-top: 0; color: var(--color-text-muted); }
+.legend__arrows { display: flex; gap: 14px; }
+.legend__arrows:not(:first-child) { margin-top: 7px; }
+.legend__arrows svg { width: 20px; height: 8px; margin-right: 5px; }
 .legend__steps { display: flex; gap: 4px; margin-top: 6px; }
 .legend__steps div { flex: 1; text-align: center; }
 .legend__steps i { display: block; height: 10px; margin-bottom: 3px; border-radius: 2px; box-shadow: inset 0 0 0 0.5px var(--border-strong); }
@@ -151,6 +158,9 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--color-accent-s
 .toolbar__tool:hover { background: var(--color-surface-muted); color: var(--color-text); }
 .toolbar__tool[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent-strong); }
 .toolbar__tool[aria-disabled="true"] { opacity: 0.38; }
+.toolbar__card { position: absolute; right: calc(100% + 8px); bottom: 0; display: grid; gap: 8px; width: 236px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-3); background: var(--surface); box-shadow: var(--shadow-1); }
+@media (max-width: 480px) { .toolbar__card { width: 208px; } }
+@media (max-height: 760px) { .toolbar { grid-template-columns: repeat(2, 34px); } .toolbar hr { grid-column: 1 / -1; } }
 
 .caption {
   position: absolute;

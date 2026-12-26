@@ -31,7 +31,7 @@ export function defaultScene() {
     alignment: { pair: 'none', J: 1, range: 1.2, self: 'none', tau: 1, normalise: true },
     dynamics: { integrator: 'brownian', dt: 0.01, mobility: 1, temperature: 0, gamma: 1, stepsPerFrame: 10 },
     view: {
-      colour: 'type', map: 'viridis', directors: 'mark', opacity: 1, opacity2: 1, others: 1, size: 1, bonds: true,
+      colour: 'type', map: 'viridis', caps: true, directors: false, velocities: false, arrows: 1, opacity: 1, opacity2: 1, others: 1, size: 1, bonds: true,
       surface: 0.35, grid: true, box: true, fog: 0.3, perspective: true, spin: false, copies: false,
       trails: 'chosen', memory: 100, labels: 'chosen', show1: true, show2: true, slice: 'none', cutLow: 0, cutHigh: 1,
       graph: 'none', background: 'paper',
@@ -52,12 +52,12 @@ export const LIMITS = {
   activity: { force: [-1000, 1000], force2: [-1000, 1000], tau: [0.001, 100000], Dr: [0, 1000] },
   alignment: { J: [-1000, 1000], range: [0.5, 5], tau: [0.001, 100000] },
   dynamics: { dt: [0.000001, 1], mobility: [0.0001, 1000], temperature: [0, 1000], gamma: [0, 1000], stepsPerFrame: [1, 1000] },
-  view: { opacity: [0, 1], opacity2: [0, 1], others: [0, 1], size: [0.1, 2], surface: [0, 1], fog: [0, 1], memory: [2, 1000], cutLow: [0, 1], cutHigh: [0, 1] },
+  view: { opacity: [0, 1], opacity2: [0, 1], others: [0, 1], arrows: [0.05, 20], size: [0.1, 2], surface: [0, 1], fog: [0, 1], memory: [2, 1000], cutLow: [0, 1], cutHigh: [0, 1] },
 };
 const WHOLE = { system: ['particles', 'seed', 'waists'], chains: ['length'], dynamics: ['stepsPerFrame'], view: ['memory'] };
 
 export const SPACES = [
-  ['plane', 'Flat, periodic'], ['bulk', 'Three-dimensional, periodic'], ['slab', 'Three-dimensional, between walls'],
+  ['plane', 'Flat, periodic'], ['disc', 'Flat, in a round box'], ['bulk', 'Three-dimensional, periodic'], ['slab', 'Three-dimensional, between walls'],
   ...Object.entries(SURFACES).map(([key, { label }]) => [key, label]),
 ];
 
@@ -70,7 +70,7 @@ const CHOICES = {
   dynamics: { integrator: ['brownian', 'nvt', 'fire'] },
   view: {
     colour: ['plain', 'type', 'direction', 'axis', 'speed', 'force', 'neighbours', 'order', 'nematic', 'hexatic', 'cluster', 'chain', 'height'],
-    map: ['viridis', 'blues'], directors: ['none', 'mark', 'arrows', 'velocity'], trails: ['none', 'chosen', 'all'], labels: ['none', 'chosen', 'all'],
+    map: ['viridis', 'blues'], trails: ['none', 'chosen', 'all'], labels: ['none', 'chosen', 'all'],
     slice: ['none', 'x', 'y', 'z'],
     graph: ['none', 'polar', 'nematic', 'rotation', 'cluster', 'msd', 'energy', 'temperature', 'force', 'pairs'],
     background: ['paper', 'white', 'black'],
@@ -88,8 +88,10 @@ export function readScene(source) {
   const scene = defaultScene();
   for (const key of ['id', 'label']) if (typeof source[key] === 'string') scene[key] = source[key].slice(0, 120);
   for (const group of GROUPS) {
-    const given = source[group] ?? {};
+    let given = source[group] ?? {};
     if (typeof given !== 'object') throw new Error(`"${group}" is not a group of settings.`);
+    // Until December 2026 only one thing at a time could show directions, and its name was stored.
+    if (group === 'view' && typeof given.directors === 'string') given = { ...given, caps: given.directors === 'mark', directors: given.directors === 'arrows', velocities: given.directors === 'velocity' };
     for (const [key, value] of Object.entries(given)) {
       if (!Object.hasOwn(scene[group], key)) throw new Error(`Unknown setting: ${group}.${key}`);
       const expected = typeof scene[group][key];
@@ -107,6 +109,9 @@ export function readScene(source) {
 
 // What a scene means
 
+/** Everything lies in the plane z = 0. */
+export const isFlat = ({ system }) => ['plane', 'disc'].includes(system.space);
+/** Particles move in two directions: in the plane or on a curved surface. */
 export const isSurface = ({ system }) => !['bulk', 'slab'].includes(system.space);
 export const hasTwoTypes = ({ system }) => system.fraction > 0 && system.fraction < 1;
 export const hasChains = ({ chains }) => chains.length > 1;
@@ -117,4 +122,9 @@ export const minimises = ({ dynamics }) => dynamics.integrator === 'fire';
 export const canTurn = (scene) => !minimises(scene) && (isSurface(scene) || scene.dynamics.integrator === 'brownian');
 /** Particles closer than this many mean diameters belong to one cluster: they push each other, or attract each other strongly. */
 export const touching = ({ forces }) => ({ soft: 1, wca: 1.12, lj: 1.3 })[forces.pair] ?? 1.15;
+/** The speed of a particle that is alone. 0 if particles do not push themselves. */
+export const freeSpeed = (scene) => {
+  const { activity, dynamics } = scene, force = Math.max(Math.abs(activity.force), hasTwoTypes(scene) ? Math.abs(activity.force2) : 0);
+  return isActive(scene) ? force * (dynamics.integrator === 'nvt' ? 1 / Math.max(1e-9, dynamics.gamma) : dynamics.mobility) : 0;
+};
 export const isActive = (scene) => canTurn(scene) && (scene.activity.force !== 0 || (hasTwoTypes(scene) && scene.activity.force2 !== 0));

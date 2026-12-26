@@ -40,6 +40,19 @@ A rod is a disc of radius *a* moved along a line in the direction **n**. SAMoS c
 - NVT and FIRE are left out. `langevin` gives no inertia to turning, so that hard rods that collide at high speed turn far in a single step. `fire` does turn rods, but it neither counts the torques in the power nor stops the rotation when the energy goes up, and so it does not reach a minimum.
 - The noise of the rotation is set by hand. In thermal equilibrium it is *T* × 12 *μ*/*L*²; the page shows this value if there is a temperature.
 
+## The round box
+
+The wall is a row of glued discs of diameter 1, as in Henkes, Fily and Marchetti, [Phys. Rev. E 84, 040301 (2011)](https://doi.org/10.1103/PhysRevE.84.040301). Their inner edges lie on the circle that holds the area for the packing fraction.
+
+- In SAMoS these are particles of a type of their own. All others form the group `mobile`, and the integrators act on this group only. The wall repels everything and takes no part in attraction, charges, activity or alignment.
+- The wall counts in the energy and in the forces on the other particles, but not in averages, order, clusters or neighbours.
+- If a particle gets through the wall, the run stops and the page says so.
+- The model of the paper turns a particle in proportion to the angle between its director and its velocity. `ajpolar` in SAMoS uses the sine of this angle.
+
+## Arrows
+
+Directors have arrows of a fixed length. An arrow one diameter long for a velocity stands for the speed of a particle that is alone, as in the paper, or for more if many particles are much faster. The Display tab says for how much, and the length can be changed.
+
 ## Measures
 
 - **Clusters:** particles closer than a contact distance: 1 (they overlap) for soft repulsion, 1.12 for WCA, 1.3 for Lennard-Jones and 1.15 otherwise, times the sum of their radii.

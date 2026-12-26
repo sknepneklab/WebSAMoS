@@ -3,6 +3,7 @@
 // WebGL draws everything that has a place in space. A 2D canvas above it holds labels, the selection and whatever the
 // current tool wants to show.
 
+import { freeSpeed } from '../scene.js';
 import { SURFACES } from '../surfaces.js';
 import { Camera, VIEWS } from './camera.js';
 import { ColourScale, axesColour, chainColour, pack, shownQuantity, unpack, usesAxesColours } from './colour.js';
@@ -11,7 +12,6 @@ import { Trails } from './trails.js';
 
 const COPY_FADE = 0.62;            // how far periodic copies fade into the background
 const MOST_LABELS = 1500;
-const TOOLBAR = 46;                 // pixels at the right that the tools cover
 const TURN = 2 * Math.PI, DEGREES = 360 / TURN;
 const HERE = [{ x: 0, y: 0, fade: 0 }];
 
@@ -26,7 +26,7 @@ export class Viewer {
     this.camera = new Camera();
     this.scale = new ColourScale();
     this.trails = new Trails();
-    this.pieces = { opaque: {}, clear: {}, bonds: {}, bonds2: {}, arrows: {}, trails: {} };       // instances for the painter
+    this.pieces = { opaque: {}, clear: {}, bonds: {}, bonds2: {}, directors: {}, velocities: {}, trails: {} };       // instances for the painter
     this.shown = new Int32Array(0);
     this.numShown = 0;
     this.pointer = null;
@@ -55,13 +55,13 @@ export class Viewer {
     };
     const { background } = this.app.scene.view, text = (rgb, a = 1) => `rgba(${rgb.join(', ')}, ${a})`;
     let [paper, ink] = ['--paper', '--fg-1'].map(read);
-    const [ember, tint, ...types] = ['--ember', '--surface-tint', '--particle-1', '--particle-2'].map(read);
+    const [ember, tint, velocity, wall, ...types] = ['--ember', '--surface-tint', '--velocity', '--wall', '--particle-1', '--particle-2'].map(read);
     if (background !== 'paper') [paper, ink] = background === 'white' ? [[255, 255, 255], [26, 31, 46]] : [[0, 0, 0], [238, 238, 232]];
     this.dark = paper[0] + paper[1] + paper[2] < 380;
     const part = (rgb) => rgb.map((v) => v / 255);
     this.theme = {
-      paperParts: part(paper), inkParts: part(ink), tint: part(tint), inkPacked: pack(...ink), types: types.map((c) => pack(...c)),
-      ink: (a) => text(ink, a), ember: (a) => text(ember, a), paper: (a) => text(paper, a),
+      paperParts: part(paper), inkParts: part(ink), tint: part(tint), velocity: part(velocity), wall: pack(...wall), inkPacked: pack(...ink), types: types.map((c) => pack(...c)),
+      ink: (a) => text(ink, a), ember: (a) => text(ember, a), fast: (a) => text(velocity, a), paper: (a) => text(paper, a),
     };
     this.themeFor = background;
     this.recolour();
@@ -91,9 +91,10 @@ export class Viewer {
 
   fit() {
     if (!this.fixed) return;
-    const margin = this.fixed.space === 'plane' ? 0.05 : 0.07, { camera } = this;
+    const margin = this.fixed.flat ? 0.05 : 0.07, { camera } = this;
     const fit = (covered) => { camera.fit(this.outline, margin, covered); return camera.scale; };
-    const beside = { right: TOOLBAR }, above = { right: TOOLBAR, bottom: 0 }, card = this.card?.getBoundingClientRect();
+    const tools = document.getElementById('toolbar').offsetWidth + 2;                 // one column, or two in a low window
+    const beside = { right: tools }, above = { right: tools, bottom: 0 }, card = this.card?.getBoundingClientRect();
     if (card?.width > 0) {                            // a card lies on the picture: next to it or above it, wherever there is more room
       const stage = this.over.getBoundingClientRect(), atRight = stage.right - card.right < 60;
       beside.right = atRight ? stage.right - card.left : 0.9 * stage.width;
@@ -140,7 +141,8 @@ export class Viewer {
     this.scale.reset();
     this.painter.setSheet(fixed.mesh);
     const [x, y, z] = fixed.space === 'slab' ? [fixed.box[0], fixed.box[1], fixed.height] : fixed.box;
-    this.half = [x / 2, y / 2, fixed.space === 'plane' ? 0 : z / 2];
+    this.half = fixed.wall ? [fixed.wall.edge, fixed.wall.edge, 0] : [x / 2, y / 2, fixed.flat ? 0 : z / 2];
+    this.pieces.wall = fixed.wall && this.#wall(fixed.wall);
     if (fixed.mesh) {
       const p = fixed.mesh.positions, step = 3 * Math.max(1, Math.floor(p.length / 3000));
       this.outline = Float32Array.from({ length: 3 * Math.ceil(p.length / step) }, (_, i) => fixed.scale * p[Math.floor(i / 3) * step + (i % 3)]);
@@ -156,9 +158,16 @@ export class Viewer {
       this.outline = Float32Array.from(corners);
     }
     this.radius = Math.hypot(...this.half) + 1;
-    this.camera.perspective = this.app.scene.view.perspective && fixed.space !== 'plane';
-    if (before?.space !== fixed.space) this.camera.axes = [...VIEWS[fixed.space === 'plane' ? 'top' : 'slanted']];
+    this.camera.perspective = this.app.scene.view.perspective && !fixed.flat;
+    if (before?.space !== fixed.space) this.camera.axes = [...VIEWS[fixed.flat ? 'top' : 'slanted']];
     if (before?.space !== fixed.space || this.camera.following || before.N !== fixed.N) this.fit();
+  }
+
+  /** The particles that are glued to the edge of a round box */
+  #wall({ at, radius }) {
+    const n = at.length / 3, ball = new Float32Array(4 * n);
+    for (let i = 0; i < n; i++) ball.set([at[3 * i], at[3 * i + 1], at[3 * i + 2], radius], 4 * i);
+    return { ball, colour: new Uint32Array(n), way: new Float32Array(3 * n), n };
   }
 
   /** Which particles leave a path at the moment */
@@ -325,26 +334,32 @@ export class Viewer {
     }
   }
 
-  #arrows() {
-    const { positions: p, fixed, frame } = this, { view } = this.app.scene, part = this.pieces.arrows, velocity = view.directors === 'velocity';
-    const v = velocity ? frame.velocities : frame.directors;
+  /** The speed that an arrow one diameter long stands for: that of a particle that is alone, or more if many are much faster. */
+  #speedUnit(v) {
+    const speeds = Float32Array.from({ length: this.N }, (_, i) => Math.hypot(v[3 * i], v[3 * i + 1], v[3 * i + 2])).sort();
+    const want = Math.max(1e-9, freeSpeed(this.app.scene), speeds[Math.floor(0.95 * (this.N - 1))] / 2), now = this.speedUnit;
+    // Follow slowly, so that arrows do not flicker, but jump if the speeds are far off.
+    this.speedUnit = now > 0.5 * want && now < 2 * want && Math.abs(now - want) > 0.01 * want ? now + 0.08 * (want - now) : want;
+    return this.speedUnit;
+  }
+
+  /** Arrows for the directors, which lie on the particles, or for the velocities, which start in their middle */
+  #arrows(what) {
+    const { positions: p, fixed, frame: { [what]: v } } = this, { view } = this.app.scene, part = this.pieces[what], fast = what === 'velocities';
     part.n = 0;
-    if (!v) return;
+    if (!v) return part;
     if (!(part.a?.length >= 3 * this.N)) Object.assign(part, { a: new Float32Array(3 * this.N), b: new Float32Array(3 * this.N) });
-    let unit = 1;
-    if (velocity) {                                   // the fastest particles have arrows two diameters long
-      const speeds = Float32Array.from({ length: this.N }, (_, i) => Math.hypot(v[3 * i], v[3 * i + 1], v[3 * i + 2])).sort();
-      unit = Math.max(1e-9, speeds[Math.floor(0.95 * (this.N - 1))]) / 2;
-    }
+    const long = fast ? view.arrows / this.#speedUnit(v) : 0;
     for (let m = 0; m < this.numShown; m++) {
-      const i = this.shown[m], back = velocity ? 0 : 1.15 * fixed.radii[i] + (fixed.lines ? 0.5 * fixed.lines[i] : 0), ahead = velocity ? 1 / unit : back;
-      if (velocity && Math.hypot(v[3 * i], v[3 * i + 1], v[3 * i + 2]) < 0.1 * unit) continue;
+      const i = this.shown[m], back = fast ? 0 : 1.15 * fixed.radii[i] + (fixed.lines ? 0.5 * fixed.lines[i] : 0), ahead = fast ? long : back;
+      if (fast && long * Math.hypot(v[3 * i], v[3 * i + 1], v[3 * i + 2]) < 0.05) continue;
       for (let c = 0; c < 3; c++) {
         part.a[3 * part.n + c] = p[3 * i + c] - back * v[3 * i + c];
         part.b[3 * part.n + c] = p[3 * i + c] + ahead * v[3 * i + c];
       }
       part.n++;
     }
+    return part;
   }
 
   #boxLines() {
@@ -383,17 +398,22 @@ export class Viewer {
     const copies = this.#copies(), away = Math.hypot(...camera.target);
     painter.begin({ camera, paper: this.theme.paperParts, fog: [0.85 * view.fog, this.radius], reach: this.radius * (copies.length > 1 ? 3.2 : 1) + away + 3 });
 
-    const mark = view.directors === 'mark' && this.frame.directors ? (scene.activity.kind === 'nematic' ? 2 : 1) : 0, { opaque, clear } = this.pieces;
+    const mark = view.caps && this.frame.directors ? (scene.activity.kind === 'nematic' ? 2 : 1) : 0, { opaque, clear } = this.pieces;
     const draw = (part, how) => (fixed.lines ? painter.drawCapsules(part, how) : painter.drawBalls(part, how));
     if (opaque.n) draw(opaque, { mark, copies });
+    if (this.pieces.wall && view.box) {
+      this.pieces.wall.colour.fill(this.theme.wall);
+      painter.drawBalls(this.pieces.wall, { mark: 0, copies: HERE });
+    }
     const { bonds, bonds2 } = this.pieces, radius = 0.24 * view.size + 0.03;
     bonds.n = bonds2.n = 0;
     if (view.bonds && fixed.bonds.length) this.#bonds();
     if (bonds.n) painter.drawRods(bonds, { radius, copies });
-    if (['arrows', 'velocity'].includes(view.directors)) {
-      this.#arrows();
-      const slant = fixed.lines ? Math.max(0.1, Math.abs(camera.axes[8])) : 1;            // seen at an angle, there is more rod below its surface
-      if (this.pieces.arrows.n) painter.drawArrows(this.pieces.arrows, { head: 0.42, lift: (1.1 * view.size * fixed.largest) / slant, ink: this.theme.inkParts, copies });
+    if (view.directors || view.velocities) {
+      const slant = fixed.lines ? Math.max(0.1, Math.abs(camera.axes[8])) : 1, above = (1.1 * view.size * fixed.largest) / slant;       // seen at an angle, there is more rod below its surface
+      if (view.directors) painter.drawArrows(this.#arrows('directors'), { head: view.velocities ? 0.38 : 0.42, lift: above, ink: this.theme.inkParts, copies });
+      // The velocities lie on top and are much slimmer, so that both heads can be seen where they point the same way.
+      if (view.velocities) painter.drawArrows(this.#arrows('velocities'), { head: view.directors ? 0.2 : 0.42, lift: above + 0.05, ink: this.theme.velocity, copies });
     }
     if (view.box && (fixed.periodic || fixed.space === 'slab')) painter.drawLines(this.#boxLines(), { width: 1.4 * this.ratio, copies: HERE });
     if (this.trails.count > 1) {
@@ -421,7 +441,7 @@ export class Viewer {
   /** Small arrows for the three directions, in a corner of the picture */
   #drawAxes() {
     const { ink, camera } = this, a = camera.axes;
-    if (this.fixed.space === 'plane' && a[8] > 0.9999 && a[0] > 0.9999) return;
+    if (this.fixed.flat && a[8] > 0.9999 && a[0] > 0.9999) return;
     const x = 44, y = camera.height - 44, long = 26;
     ink.save();
     ink.font = `600 11px ${getComputedStyle(document.documentElement).getPropertyValue('--font-sans')}`;

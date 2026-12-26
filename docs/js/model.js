@@ -4,7 +4,7 @@
 
 import { Random } from './random.js';
 import { SURFACES, gradient, pointOn, project, unitSurface } from './surfaces.js';
-import { canTurn, hasChains, hasRods, hasTwoTypes, isActive, isSurface, minimises } from './scene.js';
+import { canTurn, hasChains, hasRods, hasTwoTypes, isActive, isFlat, isSurface, minimises } from './scene.js';
 
 const TOUCH = 2 ** (1 / 6);                 // the distance where the Lennard-Jones force is zero, in units of sigma
 const PAD = 0.5;                            // how much further the neighbour list reaches than the forces
@@ -44,7 +44,8 @@ function species(scene, random, N) {
 
 /**
  * Size of everything for a scene. The number of particles and the packing fraction give the area or volume; the form
- * of the space gives the rest. Returns { N, particles, box, periodic, constraint, size, unit, scale, area or volume }.
+ * of the space gives the rest. Returns { N, particles, box, periodic, constraint, size, unit, scale, area or volume }, and
+ * for a round box wall: { type, positions }, the particles that are glued to its edge.
  */
 export function layout(scene) {
   const { system, chains } = scene, random = new Random(system.seed), rods = hasRods(scene);
@@ -77,6 +78,18 @@ export function layout(scene) {
       plan.value = (x, y, z) => z;
       plan.scale = 1;
       plan.wrap = [true, true, false];
+    } else if (system.space === 'disc') {
+      // A row of particles of type 1 that touch each other. Their inner edges lie on the circle that holds the area.
+      const R = sqrt(area / PI), ring = R + 0.5, count = max(3, floor(PI / Math.asin(min(1, 0.5 / ring)) + 1e-9));
+      plan.wall = { type: wallType(scene), positions: Array.from({ length: count }, (_, i) => [ring * Math.cos((2 * PI * i) / count), ring * Math.sin((2 * PI * i) / count), 0]) };
+      plan.radius = R;
+      plan.box = [1, 1].map(() => 2 * ring + max(4, 2 * margin)).concat(max(10, 2.1 * margin));
+      plan.constraint = ['plane', {}];
+      plan.size = [['Radius', R]];
+      plan.value = (x, y, z) => z;
+      plan.scale = 1;
+      plan.wrap = [false, false, false];
+      plan.periodic = false;
     } else {
       const surface = SURFACES[system.space];
       plan.unit = unitSurface(system.space, system);
@@ -118,6 +131,7 @@ export function problem(scene, { box, periodic, N }) {
   if (periodic && min(...box) <= 2 * range)
     return `The box is too small: its shortest side is ${min(...box).toFixed(1)}, and the forces reach ${range.toFixed(1)}. Use more particles or a lower packing fraction.`;
   if (hasRods(scene) && scene.dynamics.integrator !== 'brownian') return 'Rods need Brownian dynamics. In SAMoS, NVT gives inertia to their motion but not to how they turn, and FIRE does not bring them to rest.';
+  if (scene.system.space === 'disc' && scene.forces.pair === 'none') return 'The wall of the round box is made of particles, so the particles in it have to repel each other. Choose a force between particles.';
   if (scene.forces.coulomb > 0 && N > 5000) return 'With charges every particle feels all others. Use at most 5000 particles.';
   return '';
 }
@@ -155,8 +169,13 @@ class Places {
 export function place(plan) {
   const { scene, random, N, box, scale, grid, wrap } = plan, { system, chains } = scene, surface = isSurface(scene), n = chains.length;
   const into = (p) => p.map((x, k) => (wrap[k] ? x - box[k] * round(x / box[k]) : x));
-  const inSpace = () => [random.between(-0.5, 0.5) * box[0], random.between(-0.5, 0.5) * box[1],
-    random.between(-0.5, 0.5) * (system.space === 'plane' ? 0 : plan.height ?? box[2])];
+  const inSpace = () => {
+    if (plan.wall) {
+      const r = max(0, plan.radius - 0.5) * sqrt(random.next()), angle = random.between(0, 2 * PI);
+      return [r * Math.cos(angle), r * Math.sin(angle), 0];
+    }
+    return [random.between(-0.5, 0.5) * box[0], random.between(-0.5, 0.5) * box[1], random.between(-0.5, 0.5) * (system.space === 'plane' ? 0 : plan.height ?? box[2])];
+  };
   const point = () => (plan.unit ? pointOn(plan.unit, random).map((x) => x * scale) : inSpace());
   const normal = (p) => unit(gradient(plan.value, p.map((x) => x / scale)));
   const onto = (p) => (plan.unit ? project(plan.value, p.map((x) => x / scale)).map((x) => x * scale) : plan.height ? [p[0], p[1], max(-plan.height / 2, min(plan.height / 2, p[2]))] : p);
@@ -170,7 +189,7 @@ export function place(plan) {
     }
     return unit(d);
   };
-  const { inside = () => true } = SURFACES[system.space] ?? {};
+  const { inside = plan.wall ? (x, y) => hypot(x, y) <= plan.radius - 0.4 : () => true } = SURFACES[system.space] ?? {};
   const aligned = () => (system.directors === 'aligned' ? [1, 0, 0] : undefined);
   const positions = [], directors = [];
 
@@ -239,11 +258,12 @@ export function place(plan) {
 
 /** The configuration in the JSON format of SAMoS. swollen: how much wider than they are the particles are made. */
 export function configuration(plan, { positions, directors }, swollen = 1) {
-  const { scene, N, particles, box, periodic } = plan, n = scene.chains.length;
+  const { scene, N, particles, box, periodic, wall } = plan, n = scene.chains.length;
   const out = {
     format: 'samos', schema_version: 1, box: { lengths: box, periodic },
     particles: particles.map(({ type, radius, line }, i) => ({ id: i, type, r: positions[i], n: directors[i], radius: radius * swollen, ...(line > 0 ? { length: line } : {}), molecule: floor(i / n) })),
   };
+  wall?.positions.forEach((r, i) => out.particles.push({ id: N + i, type: wall.type, r, n: [1, 0, 0], radius: 0.5, molecule: N / n + i }));
   if (n > 1) {
     // With FENE bonds the repulsion acts between bonded particles too, and keeps them from collapsing.
     const inside = (i, more) => i % n < n - more, all = Array.from({ length: N }, (_, i) => i), exclude = scene.chains.bond === 'harmonic';
@@ -259,7 +279,7 @@ export function startVelocities(plan, config) {
   for (const p of config.particles) {
     p.image = [0, 0, 0];
     p.v = [0, 0, 0];
-    if (integrator !== 'nvt') continue;
+    if (integrator !== 'nvt' || p.id >= plan.N) continue;
     p.v = p.v.map(() => sqrt(temperature) * random.normal());
     if (!isSurface(scene)) continue;
     const m = unit(gradient(plan.value, p.r.map((x) => x / plan.scale))), c = p.v[0] * m[0] + p.v[1] * m[1] + p.v[2] * m[2];
@@ -271,10 +291,20 @@ export function startVelocities(plan, config) {
 
 const call = (object, name, params = {}) => ({ object, name, params });
 const pairs = (scene) => (hasTwoTypes(scene) ? [[1, 1], [1, 2], [2, 2]] : [[1, 1]]);
-const contact = ({ system }, a, b) => +(((a === 2 ? system.sizeRatio : 1) + (b === 2 ? system.sizeRatio : 1)) / 2).toPrecision(12);
+/** The particles of the wall have a type of their own. SAMoS wants types without gaps. */
+const wallType = (scene) => (scene.system.space !== 'disc' ? 0 : hasTwoTypes(scene) ? 3 : 2);
+/** Every type that moves together with the wall, and the wall with itself */
+const withWall = (scene) => { const wall = wallType(scene); return !wall ? [] : hasTwoTypes(scene) ? [[1, wall], [2, wall], [wall, wall]] : [[1, wall], [wall, wall]]; };
+/** Mean size of two types. If all particles are of type 2, they are the only type there is. */
+const contact = (scene, a, b) => {
+  const { sizeRatio, fraction } = scene.system, wall = wallType(scene), two = hasTwoTypes(scene);
+  const size = (type) => (type === wall ? 1 : two ? (type === 2 ? sizeRatio : 1) : fraction === 1 ? sizeRatio : 1);
+  return +((size(a) + size(b)) / 2).toPrecision(12);
+};
 
-/** Neighbour list and constraint, which are always needed */
-const frame = (scene, constraint) => [call('nlist', '', { rcut: reach(scene), pad: PAD }), call('constraint', ...constraint)];
+/** Neighbour list and constraint, which are always needed. If there is a wall, only the others move. */
+const frame = (scene, constraint) => [call('nlist', '', { rcut: reach(scene), pad: PAD }), call('constraint', ...constraint), ...(wallType(scene) ? [call('group', 'mobile', { not_type: wallType(scene) })] : [])];
+const movers = (scene, calls) => (wallType(scene) ? calls.map((c) => (c.object === 'integrator' ? { ...c, params: { group: 'mobile', ...c.params } } : c)) : calls);
 
 /** Calls that push overlapping particles apart before the start */
 export function relaxation(scene, constraint) {
@@ -283,18 +313,17 @@ export function relaxation(scene, constraint) {
   if (hasRods(scene)) return { dt: 0.1, calls: [...frame(scene, constraint), call('pair', 'rod', { k: 1, push: 2 }), move, call('integrator', 'brownian_align', { nu: 0, mur: +(12 / scene.rods.length ** 2).toPrecision(12) })] };
   const bonds = hasChains(scene) ? [call('bond', 'harmonic', { k: 1, l_eq: 1 })] : [];
   // Particles that differ in size have their radii to go by; for the others the distance can be a little longer than contact.
+  const all = [...(hasTwoTypes(scene) ? pairs(scene) : []), ...withWall(scene)];
   const push = scene.system.spread > 0 ? [call('pair', 'soft', { k: 1, use_particle_radii: true })]
-    : [call('pair', 'soft', { k: 1, a: CONTACT }), ...(hasTwoTypes(scene) ? pairs(scene).map(([a, b]) => call('pair_params', 'soft', { type_1: a, type_2: b, k: 1, a: CONTACT * contact(scene, a, b) })) : [])];
-  return { dt: 0.1, calls: [...frame(scene, constraint), ...push, ...bonds, move] };
+    : [call('pair', 'soft', { k: 1, a: CONTACT * contact(scene, 1, 1) }), ...all.map(([a, b]) => call('pair_params', 'soft', { type_1: a, type_2: b, k: 1, a: CONTACT * contact(scene, a, b) }))];
+  return { dt: 0.1, calls: movers(scene, [...frame(scene, constraint), ...push, ...bonds, move]) };
 }
 
 /** All calls that set up the model of a scene. shift changes the random numbers. */
 export function modelCalls(scene, constraint, shift = 0) {
   const { system, chains, forces, activity, alignment, dynamics } = scene, two = hasTwoTypes(scene), turn = canTurn(scene), rods = hasRods(scene);
   const seed = (k) => system.seed + 1 + k + 10 * shift;
-  // If all particles are of type 2, they are the only type there is.
-  const only = system.fraction === 1 ? system.sizeRatio : 1, size = (a, b) => (two ? contact(scene, a, b) : only);
-  const calls = frame(scene, constraint);
+  const size = (a, b) => contact(scene, a, b), wall = wallType(scene), calls = frame(scene, constraint);
 
   if (forces.pair === 'soft') calls.push(rods ? call('pair', 'rod', { k: forces.k }) : call('pair', 'soft', { k: forces.k, use_particle_radii: true }));
   if (forces.pair === 'wca' || forces.pair === 'lj') {
@@ -303,11 +332,14 @@ export function modelCalls(scene, constraint, shift = 0) {
     calls.push(call('pair', name, { epsilon: forces.epsilon, sigma: size(1, 1), ...range(size(1, 1)), ...(forces.pair === 'lj' ? { shifted: true } : {}) }));
     if (two && system.sizeRatio !== 1)
       for (const [a, b] of pairs(scene)) calls.push(call('pair_params', name, { type_1: a, type_2: b, epsilon: forces.epsilon, sigma: size(a, b), ...range(size(a, b)) }));
+    // The wall repels and never attracts, and its own particles do not feel each other.
+    for (const [a, b] of withWall(scene)) calls.push(call('pair_params', name, { type_1: a, type_2: b, epsilon: a === wall ? 0 : forces.epsilon, sigma: size(a, b), WCA: true }));
   }
   if (forces.coulomb > 0) {
     calls.push(call('pair', 'coulomb', { alpha: forces.coulomb, sigma: size(1, 1) }));
     if (two && (forces.opposite || system.sizeRatio !== 1))
       for (const [a, b] of pairs(scene)) calls.push(call('pair_params', 'coulomb', { type_1: a, type_2: b, alpha: forces.opposite && a !== b ? -forces.coulomb : forces.coulomb, sigma: size(a, b) }));
+    for (const [a, b] of withWall(scene)) calls.push(call('pair_params', 'coulomb', { type_1: a, type_2: b, alpha: 0, sigma: size(a, b) }));
   }
   if (hasChains(scene)) {
     calls.push(chains.bond === 'fene' ? call('bond', 'fene', { k: chains.stiffness, r0: 1.5 }) : call('bond', 'harmonic', { k: chains.stiffness, l_eq: 1 }));
@@ -317,11 +349,15 @@ export function modelCalls(scene, constraint, shift = 0) {
   if (isActive(scene)) {
     const reversals = activity.kind === 'nematic' ? { nematic: true, tau: activity.tau, seed: seed(2) } : {};
     calls.push(call('external', 'self_propulsion', { alpha: activity.force, ...reversals }));
-    if (two && activity.force2 !== activity.force)
-      for (const type of [1, 2]) calls.push(call('external_params', 'self_propulsion', { type, alpha: type === 1 ? activity.force : activity.force2 }));
+    // SAMoS takes 0 for every type that is not named here, so all of them are.
+    const pushes = [activity.force, ...(two ? [activity.force2] : []), ...(wall ? [0] : [])];
+    if (pushes.some((alpha) => alpha !== pushes[0])) pushes.forEach((alpha, i) => calls.push(call('external_params', 'self_propulsion', { type: i + 1, alpha })));
   }
   if (turn) {
-    if (alignment.pair !== 'none') calls.push(call('pair_align', alignment.pair, { J: alignment.J, rcut: alignment.range }));
+    if (alignment.pair !== 'none') {
+      calls.push(call('pair_align', alignment.pair, { J: alignment.J, rcut: alignment.range }));
+      for (const [a, b] of withWall(scene)) calls.push(call('pair_align_params', alignment.pair, { type_1: a, type_2: b, J: 0, rcut: alignment.range }));
+    }
     if (alignment.self !== 'none') calls.push(call('external_align', alignment.self === 'polar' ? 'ajpolar' : 'ajnematic', { tau: alignment.tau, normalise: alignment.normalise }));
     if (hasChains(scene) && chains.tangent) calls.push(call('external_align', 'tangent', { tau: chains.tau }));
   }
@@ -335,7 +371,7 @@ export function modelCalls(scene, constraint, shift = 0) {
     if (turn) calls.push(rotation);
   } else if (isSurface(scene)) calls.push(call('integrator', 'brownian_pos', { seed: seed(0), mu: mobility, temperature }), rotation);
   else calls.push(call('integrator', 'brownian_sphere', { seed: seed(0), gamma_t: 1 / mobility, gamma_r: 1, temperature, rotation_temp: activity.Dr, rng: 'gaussian' }));
-  return calls;
+  return movers(scene, calls);
 }
 
 /**

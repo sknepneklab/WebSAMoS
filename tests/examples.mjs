@@ -7,6 +7,7 @@ import { fitStep } from '../docs/js/model.js';
 import { GROUPS, clone, readScene } from '../docs/js/scene.js';
 import { REFERENCES } from '../docs/js/references.js';
 import { advance, check, dot, mean, rows, runTests, scene, simulate } from './common.mjs';
+import { softest } from './modes.mjs';
 
 const example = (id) => clone(EXAMPLES.find((e) => e.id === id).scene);
 /** The scene of an example after pressing buttons */
@@ -58,11 +59,41 @@ const buttons = (chosen) => () => {
   }
 };
 
+/** The frequency at which a jammed packing swings, and if wanted the part of the motion that is in the softest modes */
+function swing(s, withModes = false) {
+  const N = s.plan.N, T = 300, path = [], middle = new Float64Array(3 * N);
+  for (let t = 0; t < T; t++) { advance(s, 100); const u = Float64Array.from(s.engine.unwrapped()); path.push(u); u.forEach((x, a) => { middle[a] += x / T; }); }
+  let frequency = 0, most = 0;
+  for (let w = 0.1; w < 0.8; w += 0.005) {
+    const c = new Float64Array(3 * N), d = new Float64Array(3 * N);
+    path.forEach((u, t) => {
+      const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * (t + 0.5)) / T), C = window * Math.cos(w * t), D = window * Math.sin(w * t);
+      for (let a = 0; a < 3 * N; a++) { const x = u[a] - middle[a]; c[a] += C * x; d[a] += D * x; }
+    });
+    let power = 0;
+    for (let a = 0; a < 3 * N; a++) power += c[a] ** 2 + d[a] ** 2;
+    if (power > most) [frequency, most] = [w, power];
+  }
+  if (!withModes) return { frequency };
+  const still = clone(s.scene);
+  still.activity.force = 0;
+  s.apply(still);
+  advance(s, 60000);
+  const all = JSON.parse(s.engine.configuration('{}')).particles, modes = softest(all.map((p) => p.r), all.map((p) => p.radius), N, s.scene.forces.k, 8);
+  let total = 0, soft = 0;
+  for (const u of path) {
+    const part = modes.map(() => 0);
+    for (let i = 0; i < N; i++) for (const k of [0, 1]) { const x = u[3 * i + k] - middle[3 * i + k]; total += x * x; modes.forEach(({ mode }, m) => { part[m] += x * mode[2 * i + k]; }); }
+    for (const x of part) soft += x * x;
+  }
+  return { frequency, share: soft / total, low: modes[0].frequency, high: modes.at(-1).frequency };
+}
+
 runTests({
   'buttons one': buttons(EXAMPLES.slice(0, 4)),
   'buttons two': buttons(EXAMPLES.slice(4, 8)),
-  'buttons three': buttons(EXAMPLES.slice(8, 10)),
-  'buttons four': buttons(EXAMPLES.slice(10)),
+  'buttons three': buttons(EXAMPLES.slice(8, 11)),
+  'buttons four': buttons(EXAMPLES.slice(11)),
 
   mips() {
     const on = run('mips', 160), off = run('mips', 40, { 'activity.Dr': 0.5 });
@@ -139,6 +170,38 @@ runTests({
     const s = run('selfalignment', 120), polar = status(s).polar, without = status(run('selfalignment', 60, { 'alignment.self': 'none' })).polar;
     say('polar order', polar, polar > 0.9);
     say('without self-alignment', without, without < 0.2);
+  },
+  jamming() {
+    // The displacement from now on, in units of the mean radius, as in the paper
+    const spread = (set, time) => {
+      const s = run('jamming', 100, set), from = s.engine.unwrapped().slice();
+      let most = 0;
+      for (let t = 0; t < time; t += 10) { advance(s, 1000); most = Math.max(most, 4 * mean(rows(s.engine.unwrapped()).map((r, i) => Math.hypot(...r.map((x, k) => x - from[3 * i + k])) ** 2))); }
+      return most;
+    };
+    const dense = spread({}, 200), loose = spread({ 'system.packing': 0.8 }, 200), hard = spread({ 'activity.force': 0.2 }, 60);
+    say('jammed: largest mean square displacement / radius²', dense, dense < 0.1);
+    say('packing 0.8', loose, loose > 5);
+    say('jammed, pushed hard', hard, hard > 5);
+    const open = status(run('jamming', 300, { 'system.space': 'plane' }));
+    say('without a wall, polar order', open.polar, open.polar > 0.9);
+  },
+  'swinging of a jammed packing'() {
+    // How much of the motion is in the softest modes that follow from the contacts at rest, and is its frequency theirs?
+    const usual = swing(run('jamming', 400), true), less = swing(run('jamming', 400, { 'activity.force': 0.005 }), true);
+    say('frequency', usual.frequency, usual.frequency > usual.low && usual.frequency < usual.high);
+    say('softest modes', `${usual.low.toFixed(3)} to ${usual.high.toFixed(3)}`, usual.high < 0.5);
+    say('part of the motion in the 8 softest of 2000 modes', usual.share, usual.share > 0.5);
+    say('frequency for a force 2.5 times weaker', less.frequency, Math.abs(less.frequency / usual.frequency - 1) < 0.25);
+    say('part of the motion in the softest modes', less.share, less.share > 0.5);
+  },
+  'swinging of packings of two sizes'() {
+    // It differs from packing to packing, so take several. The paper draws a line with N^-0.3, which gives 1.44.
+    const frequency = (particles, seeds) => mean(seeds.map((seed) => swing(run('jamming', 250, { 'system.particles': particles, 'system.seed': seed })).frequency));
+    const few = frequency(300, [1, 2, 3, 4, 5, 6]), many = frequency(1000, [1, 2, 3]);
+    say('frequency for 300 particles', few, few > 0.3 && few < 0.5);
+    say('frequency for 1000 particles', many, many > 0.2 && many < 0.3);
+    say('ratio', few / many, few / many > 1.25 && few / many < 1.9);
   },
   bulk() {
     const { polar } = status(run('bulk', 25));

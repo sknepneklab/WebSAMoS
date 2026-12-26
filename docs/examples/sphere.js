@@ -7,7 +7,7 @@ export default {
     activity: { force: 1, Dr: 0.005 },
     alignment: { pair: 'polar', J: 1, range: 1.3 },
     dynamics: { dt: 0.005, stepsPerFrame: 20 },
-    view: { colour: 'force', directors: 'mark', graph: 'rotation', surface: 0.6 },
+    view: { colour: 'force', caps: true, graph: 'rotation', surface: 0.6 },
   },
   guide: {
     intro: 'Particles that align with their neighbours and cannot leave a sphere. They all want to go the same way, but on a sphere there is no “same way”.',

@@ -6,7 +6,7 @@ export default {
     forces: { pair: 'soft', k: 50, gravity: 0.3 },
     activity: { force: 1, Dr: 0.3 },
     dynamics: { dt: 0.002, stepsPerFrame: 40 },
-    view: { colour: 'height', directors: 'mark' },
+    view: { colour: 'height', caps: true },
   },
   guide: {
     intro: 'Active particles that are heavier than the liquid, between two walls. They sink, but those that happen to point upwards swim away from the bottom.',

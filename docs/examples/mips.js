@@ -6,7 +6,7 @@ export default {
     forces: { pair: 'soft', k: 20 },
     activity: { force: 1, Dr: 0.01 },
     dynamics: { dt: 0.005, stepsPerFrame: 30 },
-    view: { colour: 'neighbours', directors: 'none', graph: 'cluster' },
+    view: { colour: 'neighbours', caps: false, graph: 'cluster' },
   },
   guide: {
     intro: 'These particles only push each other away. Still, they gather in dense clusters, because they are active.',

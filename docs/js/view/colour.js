@@ -3,7 +3,7 @@
 // Quantities with a natural reference value use two hues that meet at that value. Directions use a ramp that ends where
 // it starts, or in space the three primary colours for the three axes. All others use one ramp.
 
-import { hasChains, hasRods, isSurface } from '../scene.js';
+import { hasChains, hasRods, isFlat, isSurface } from '../scene.js';
 
 const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
 
@@ -62,7 +62,7 @@ export const QUANTITIES = {
   hexatic: { label: 'Sixfold order', symbol: 'ψ₆', range: [0, 1], from: 'engine', needs: (scene) => isSurface(scene) && !hasRods(scene) },
   cluster: { label: 'Size of the cluster / N', range: [0, 1], from: 'engine' },
   chain: { label: 'Chain', chains: true, needs: hasChains },
-  height: { label: 'Height', symbol: 'z', needs: (scene) => scene.system.space !== 'plane' },
+  height: { label: 'Height', symbol: 'z', needs: (scene) => !isFlat(scene) },
 };
 
 /** The quantity to colour particles by at the moment, if there is any. */
@@ -71,7 +71,7 @@ export function shownQuantity(scene) {
   return quantity?.needs && !quantity.needs(scene) ? undefined : quantity;
 }
 /** In space a direction has no single angle. Its three components then give red, green and blue. */
-export const usesAxesColours = (scene, quantity = shownQuantity(scene)) => !!quantity?.cyclic && scene.system.space !== 'plane';
+export const usesAxesColours = (scene, quantity = shownQuantity(scene)) => !!quantity?.cyclic && !isFlat(scene);
 export const axesColour = (x, y, z, axis) => {
   const c = axis ? [x, y, z].map((v) => 45 + 200 * Math.abs(v)) : [x, y, z].map((v) => 140 + 100 * v);
   return pack(...c.map(Math.round));

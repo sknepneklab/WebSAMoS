@@ -339,6 +339,48 @@ int main()
     close(e.status().closest, 1.02, 1e-9, "closest");
   });
 
+  test("A wall of particles that do not move", []
+  {
+    // Two particles that move and one of the wall, which is of type 2, comes last and overlaps with the second one
+    const std::vector<P> particles = {{0, 0, 0, 1, 0, 0, 1, 0.5}, {3, 0, 0, 1, 0, 0, 1, 0.5}, {3.8, 0, 0, -1, 0, 0, 2, 0.5}};
+    const Call group{"group", "mobile", {{"not_type", "2"}}}, still{"integrator", "brownian_pos", {{"group", "mobile"}, {"mu", "1"}, {"temperature", "0"}, {"rng", "none"}}};
+    Engine e;
+    e.create(configuration(20, 20, 10, false, particles));
+    check(e.moving() == 3, "without a group everything moves");
+    for (int i = 0; i < 3; i++) e.setup(model("plane", {}, {group, SOFT, still}), 0.001);        // again and again, as when settings change
+    std::vector<float> r;
+    std::vector<int> types;
+    e.positions(r);
+    e.types(types);
+    check(e.size() == 3 && e.moving() == 2 && r.size() == 6 && types.size() == 2 && e.values("force").size() == 2, "arrays are about those that move");
+    close(e.status().energy, 0.5*10*0.04, 1e-12, "energy of the contact with the wall");
+    close(e.values("force")[1], 2.0, 1e-6, "force from the wall");
+    close(e.status().polar, 1.0, 1e-12, "the wall has no direction");
+    close(e.status().closest, 0.8, 1e-12, "the wall is a particle that can be too close");
+    close(e.status().largest_cluster, 0.5, 1e-12, "the wall belongs to no cluster");
+    close(e.values("neighbours")[1], 0.0, 0.0, "the wall is no neighbour");
+    check(e.run(1) == 1, "one step");
+    e.positions(r);
+    close(r[3], 3.0 - 0.002, 1e-6, "one step of motion for each time step");
+    check(e.run(5000) == 5000, "many steps");
+    const std::string now = e.configuration("{}");
+    Engine again;
+    again.create(now);
+    again.positions(r);
+    check(r.size() == 9, "the wall belongs to the configuration");
+    close(r[6], 3.8, 1e-6, "the wall has not moved");
+    close(r[3], 2.8, 1e-5, "the particle has");
+
+    // Pushed towards the wall harder than it can bear
+    const Call push{"external", "self_propulsion", {{"alpha", "30"}}}, one{"external_params", "self_propulsion", {{"type", "1"}, {"alpha", "30"}}}, two{"external_params", "self_propulsion", {{"type", "2"}, {"alpha", "0"}}};
+    e.setup(model("plane", {}, {group, SOFT, push, one, two, still}), 0.001);
+    const int made = e.run(2000);
+    check(made == 0 && e.message().find("wall") != std::string::npos, "a particle that breaks out stops the run: " + e.message());
+    e.setup(model("plane", {}, {group, SOFT, still}), 0.001);
+    check(e.run(10) == 10, "and it can go on with a weaker force");
+    check(throws([&] { e.setup(model("plane", {}, {{"group", "others", {{"type", "2"}}}, SOFT, still}), 0.001); }).find("first") != std::string::npos, "those that move come first");
+  });
+
   test("Rotation around the centre and order on a sphere", []
   {
     std::vector<P> ring;

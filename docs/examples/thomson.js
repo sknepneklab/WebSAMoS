@@ -6,7 +6,7 @@ export default {
     forces: { pair: 'none', coulomb: 1 },
     activity: { force: 0 },
     dynamics: { integrator: 'fire', dt: 0.001, stepsPerFrame: 5 },
-    view: { colour: 'neighbours', directors: 'none', surface: 0.9, graph: 'force' },
+    view: { colour: 'neighbours', caps: false, surface: 0.9, graph: 'force' },
   },
   guide: {
     intro: 'Equal charges on a sphere look for the best places. Thomson asked in 1904 what the best places are. FIRE finds a good answer, not always the best one.',

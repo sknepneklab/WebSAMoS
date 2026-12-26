@@ -2,7 +2,7 @@
 
 import { EXAMPLES } from '../examples/index.js';
 import { App } from './app.js';
-import { live } from './ui/controls.js';
+import { controls, live } from './ui/controls.js';
 import { $, format, h } from './ui/dom.js';
 import { GRAPHS, graphKey } from './ui/graphs.js';
 import { icon } from './ui/icons.js';
@@ -10,7 +10,7 @@ import { updateLegends } from './ui/legend.js';
 import { panels } from './ui/panels.js';
 import { Sidebar } from './ui/sidebar.js';
 import { makeTools } from './tools/index.js';
-import { canTurn, hasChains, hasTwoTypes, minimises } from './scene.js';
+import { canTurn, hasChains, hasTwoTypes, isFlat, minimises } from './scene.js';
 
 function start() {
   const app = new App();
@@ -70,12 +70,38 @@ function statusBar(app) {
 }
 
 function toolbar(app) {
-  const bar = $('toolbar');
+  const bar = $('toolbar'), { slider } = controls(app);
   const buttons = app.tools.map((tool) => (tool ? h('button', {
     type: 'button', class: 'toolbar__tool', title: `${tool.label} (${tool.key.toUpperCase()})`, 'aria-label': tool.label, 'aria-keyshortcuts': tool.key,
     html: icon(tool.icon, 20), onclick: () => app.useTool(tool),
   }) : h('hr', {})));
-  bar.append(...buttons);
+  // Below the tools: what is drawn
+  const card = h('div', { class: 'toolbar__card', role: 'group', 'aria-label': 'Opacity of the particles', hidden: true });
+  const open = (shown) => {
+    card.hidden = !shown;
+    const two = hasTwoTypes(app.scene), range = { min: 0, max: 1, step: 0.01 };
+    card.replaceChildren(...(shown ? [slider('view', 'opacity', two ? 'Opacity of type 1' : 'Opacity of the particles', range), two && slider('view', 'opacity2', 'Opacity of type 2', range)].filter(Boolean) : []));
+    if (shown) card.querySelector('input').focus();
+    mark();
+  };
+  const toggle = (key) => app.change('view', key, !app.scene.view[key]);
+  const switches = [
+    ['directors', 'Directors as arrows', 'd', () => toggle('directors'), () => app.scene.view.directors],
+    ['velocities', 'Velocities as arrows', 's', () => toggle('velocities'), () => app.scene.view.velocities],
+    ['opacity', 'Opacity of the particles', 'o', () => open(card.hidden), () => !card.hidden],
+  ].map(([name, label, key, act, on]) => ({ key, act, on, button: h('button', {
+    type: 'button', class: 'toolbar__tool', title: `${label} (${key.toUpperCase()})`, 'aria-label': label, 'aria-keyshortcuts': key, html: icon(name, 20), onclick: act,
+  }) }));
+  const mark = () => { for (const { button, on } of switches) button.setAttribute('aria-pressed', String(on())); };
+  app.switches = switches;
+  app.closeCard = () => !card.hidden && (open(false), true);
+  app.on('look', mark);
+  app.on('scene', () => open(false));
+  addEventListener('pointerdown', (event) => { if (!bar.contains(event.target)) app.closeCard(); });
+  // The slider has the focus, and keys do not leave it otherwise.
+  card.addEventListener('keydown', (event) => { if (event.key === 'Escape') { app.closeCard(); switches[2].button.focus(); } });
+  bar.append(...buttons, h('hr', {}), ...switches.map((s) => s.button), card);
+  mark();
   bar.hidden = false;
   const update = () => {
     $('overlayCanvas').classList.toggle('is-aiming', app.tool !== app.tools[0] && !app.tool.moves);
@@ -90,7 +116,7 @@ function overPicture(app) {
   let lastLegend = 0, legendKey = '';
   app.on('coloured', () => {
     const now = performance.now(), { view, system, activity } = app.scene;
-    const key = [view.colour, view.map, view.background, system.space, system.fraction, activity.force, activity.force2, app.viewer.dark].join('|');
+    const key = [view.colour, view.map, view.background, view.directors, view.velocities, system.space, system.fraction, activity.force, activity.force2, app.viewer.dark].join('|');
     if (key === legendKey && now - lastLegend < 250) return;
     legendKey = key;
     lastLegend = now;
@@ -127,7 +153,7 @@ function overPicture(app) {
     box.hidden = !show;
     if (!show) return;
     const i = p.particle, { positions } = viewer, values = viewer.table && viewer.values();
-    const rows = [['', [0, 1, 2].slice(0, app.scene.system.space === 'plane' ? 2 : 3).map((k) => format(positions[3 * i + k])).join(', ')]];
+    const rows = [['', [0, 1, 2].slice(0, isFlat(app.scene) ? 2 : 3).map((k) => format(positions[3 * i + k])).join(', ')]];
     if (values && viewer.scale.quantity) rows.unshift([viewer.scale.quantity.label.toLowerCase(), format(viewer.scale.quantity.half ? values[i] / 2 : values[i])]);
     if (hasTwoTypes(app.scene)) rows.unshift(['', `type ${viewer.fixed.types[i]}`]);
     if (hasChains(app.scene)) rows.unshift(['', `chain ${viewer.fixed.molecules[i]}`]);
@@ -143,7 +169,7 @@ function overPicture(app) {
   let shown = '';
   const inspect = () => {
     if (!app.frame) return;
-    const ids = [...app.selection], p = app.frame.particle, one = ids.length === 1, flat = app.scene.system.space === 'plane';
+    const ids = [...app.selection], p = app.frame.particle, one = ids.length === 1, flat = isFlat(app.scene);
     let title = '', rows = [];
     if (one) {
       title = `Particle ${ids[0]}`;
@@ -196,10 +222,10 @@ function keys(app) {
       '=': () => app.viewer.zoom(1.2),
       '-': () => app.viewer.zoom(1 / 1.2),
       // One thing at a time: a loop that is being drawn, an open drawer, the tool, the selection
-      Escape: () => app.tool.cancel?.() || app.sidebar.closeDrawer() || (app.tool !== app.tools[0] ? app.useTool(app.tools[0]) : app.select()),
+      Escape: () => app.tool.cancel?.() || app.closeCard() || app.sidebar.closeDrawer() || (app.tool !== app.tools[0] ? app.useTool(app.tools[0]) : app.select()),
     };
     const tool = app.tools.find((t) => t?.key === event.key.toLowerCase());
-    const action = actions[event.key] ?? (tool && (() => app.useTool(tool)));
+    const action = actions[event.key] ?? (tool && (() => app.useTool(tool))) ?? app.switches.find((s) => s.key === event.key.toLowerCase())?.act;
     if (!action || (event.key === ' ' && event.target.closest('button'))) return;
     event.preventDefault();
     action();

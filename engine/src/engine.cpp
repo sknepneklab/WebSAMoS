@@ -64,6 +64,7 @@ void Engine::create(const std::string& json)
   m_system = system;
   m_simulation.reset();  m_integrators.reset();  m_potential.reset();  m_aligner.reset();  m_nlist.reset();  m_constraints.reset();
   m_message.clear();
+  m_moving = -1;
   m_elapsed = 0.0;
   this->reset_clock();
 }
@@ -79,7 +80,7 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
   auto aligner = std::make_shared<Aligner>(m_system, m_msg);
   IntegratorManagerPtr integrators;
   std::vector<ConstraintPtr> surfaces;
-  int dimensions = 2;
+  int dimensions = 2, moving = -1;
   bool inertia = false;
   Registry& make = registry();
   const double old_dt = m_system->get_integrator_step();
@@ -106,6 +107,15 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
         if (name == "none" || name == "slab") dimensions = 3;
         else surfaces.push_back(c);
       }
+      else if (object == "group")
+      {
+        // SAMoS would add the same particles once more, and they would then move twice in each step.
+        if (!m_system->has_group(name)) m_system->make_group(name, params);
+        const std::vector<int> members = m_system->get_group(name)->get_particles();
+        moving = members.size();
+        for (int i = 0; i < moving; i++) if (members[i] != i) throw std::runtime_error("The particles that move have to come first.");
+        if (moving == 0) throw std::runtime_error("There are no particles that move.");
+      }
       else if (object == "pair") potential->add_pair_potential(name, make.make_pair_potential(name, m_system, nlist, params));
       else if (object == "pair_params") potential->add_pair_potential_parameters(name, params);
       else if (object == "bond") potential->add_bond_potential(name, make.make_bond_potential(name, m_system, params));
@@ -113,6 +123,7 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
       else if (object == "external") potential->add_external_potential(name, make.make_external_potential(name, m_system, params));
       else if (object == "external_params") potential->add_external_potential_parameters(name, params);
       else if (object == "pair_align") aligner->add_pair_align(name, make.make_pair_aligner(name, m_system, nlist, params));
+      else if (object == "pair_align_params") aligner->add_pair_align_parameters(name, params);
       else if (object == "external_align") aligner->add_external_align(name, make.make_external_aligner(name, m_system, params));
       else if (object == "integrator")
       {
@@ -132,7 +143,7 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
   int step = m_simulation ? m_simulation->get_time_step() : 0;
   m_nlist = nlist;  m_constraints = constraints;  m_potential = potential;  m_aligner = aligner;  m_integrators = integrators;
   m_surfaces = surfaces;
-  m_dt = dt;  m_dimensions = dimensions;  m_inertia = inertia;
+  m_dt = dt;  m_dimensions = dimensions;  m_inertia = inertia;  m_moving = moving;
   m_simulation = std::make_shared<Simulation>(m_system, m_integrators, m_constraints, m_potential, m_aligner, m_nlist);
   m_simulation->set_time_step(step);
   for (int i = 0; i < m_system->size(); i++) m_constraints->enforce(m_system->get_particle(i));
@@ -204,9 +215,21 @@ bool Engine::sound(std::string& reason) const
     }
     if (lost) break;
   }
-  if (!lost && shift*m_dt/m_elapsed <= radius) return true;
-  reason = "The time step is too long: particles moved too far in one step.";
-  return false;
+  if (lost || shift*m_dt/m_elapsed > radius)
+  {
+    reason = "The time step is too long: particles moved too far in one step.";
+    return false;
+  }
+  if (this->moving() == N) return true;
+  double wall = 0.0;
+  for (int i = this->moving(); i < N; i++) wall = std::max(wall, length(now[3*i], now[3*i+1], now[3*i+2]));
+  for (int i = 0; i < this->moving(); i++)
+    if (length(now[3*i], now[3*i+1], now[3*i+2]) > wall)
+    {
+      reason = "Particles were pushed through the wall. Make them stiffer, or let them push less.";
+      return false;
+    }
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------- state
@@ -287,7 +310,7 @@ std::vector<double> Engine::mean_velocities() const
   void Engine::function(std::vector<type>& out) const                                \
   {                                                                                  \
     out.clear();                                                                     \
-    for (int i = 0; i < m_system->size(); i++)                                       \
+    for (int i = 0; i < this->moving(); i++)                                         \
     {                                                                                \
       const Particle& p = m_system->get_particle(i);                                 \
       for (auto x : {__VA_ARGS__}) out.push_back(static_cast<type>(x));              \
@@ -304,13 +327,13 @@ ROWS(molecules, int, p.molecule)
 void Engine::unwrapped(std::vector<float>& out) const
 {
   std::vector<double> r = this->unwrapped_exact();
-  out.assign(r.begin(), r.end());
+  out.assign(r.begin(), r.begin() + 3*this->moving());
 }
 
 void Engine::velocities(std::vector<float>& out) const
 {
   std::vector<double> v = this->mean_velocities();
-  out.assign(v.begin(), v.end());
+  out.assign(v.begin(), v.begin() + 3*this->moving());
 }
 
 void Engine::bonds(std::vector<int>& out) const
@@ -397,11 +420,11 @@ template <typename F> void Engine::each_pair(double reach, F f) const
 
 std::vector<int> Engine::clusters(std::vector<int>& sizes) const
 {
-  const int N = m_system->size();
+  const int N = this->moving();
   std::vector<int> parent(N);
   std::iota(parent.begin(), parent.end(), 0);
   auto root = [&](int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; };
-  this->each_pair(m_touching, [&](int i, int j, double, double, double, double) { parent[root(i)] = root(j); });
+  this->each_pair(m_touching, [&](int i, int j, double, double, double, double) { if (j < N) parent[root(i)] = root(j); });
   sizes.assign(N, 0);
   for (int i = 0; i < N; i++) sizes[parent[i] = root(i)]++;
   return parent;
@@ -412,7 +435,7 @@ std::vector<Engine::Pair> Engine::neighbours() const
   std::vector<Pair> pairs;
   if (m_dimensions == 3 || m_rods)
   {
-    this->each_pair(NEAR, [&](int i, int j, double x, double y, double z, double) { pairs.push_back({i, j, x, y, z}); });
+    this->each_pair(NEAR, [&](int i, int j, double x, double y, double z, double) { if (j < this->moving()) pairs.push_back({i, j, x, y, z}); });
     return pairs;
   }
   // Everybody who could lie in a circle through i and j is closer than `far` to one of them
@@ -426,14 +449,15 @@ std::vector<Engine::Pair> Engine::neighbours() const
   });
   // The nearest ones are the most likely to lie in between
   for (auto& list : around) std::sort(list.begin(), list.end(), [](const Other& a, const Other& b) { return a.r < b.r; });
-  for (int i = 0; i < N; i++)
+  // The wall is no neighbour, but it can lie between two particles.
+  for (int i = 0; i < this->moving(); i++)
   {
     const Particle& p = m_system->get_particle(i);
     for (const Other& o : around[i])
     {
       const Particle& q = m_system->get_particle(o.j);
       const double size = p.get_radius() + q.get_radius();
-      if (o.j <= i || o.r >= REACH*size || o.r == 0.0) continue;
+      if (o.j <= i || o.j >= this->moving() || o.r >= REACH*size || o.r == 0.0) continue;
       // The centres of all circles through both are on the line that starts in the middle between them and is normal to d
       const double d[3] = {o.x/o.r, o.y/o.r, o.z/o.r}, n[3] = {p.Nx + q.Nx, p.Ny + q.Ny, p.Nz + q.Nz};
       double t[3] = {n[1]*d[2] - n[2]*d[1], n[2]*d[0] - n[0]*d[2], n[0]*d[1] - n[1]*d[0]};
@@ -467,7 +491,7 @@ std::vector<Engine::Pair> Engine::neighbours() const
 
 std::vector<float> Engine::values(const std::string& name) const
 {
-  const int N = m_system->size();
+  const int N = this->moving();
   std::vector<float> out(N, 0.0f);
   if (name == "speed")
   {
@@ -531,7 +555,7 @@ std::vector<float> Engine::values(const std::string& name) const
 Engine::Status Engine::status() const
 {
   Status s;
-  const int N = m_system->size();
+  const int N = this->moving();
   s.energy = m_potential->compute_potential_energy();
   double n[3] = {0, 0, 0}, l[3] = {0, 0, 0}, q[6] = {0, 0, 0, 0, 0, 0}, squares = 0.0;
   bool flat = m_dimensions == 2;
@@ -565,13 +589,13 @@ Engine::Status Engine::status() const
   s.largest_cluster = static_cast<double>(*std::max_element(sizes.begin(), sizes.end()))/N;
   s.closest = 1.5;
   this->each_pair(1.5, [&](int i, int j, double, double, double, double r)
-    { s.closest = std::min(s.closest, r/(m_system->get_particle(i).get_radius() + m_system->get_particle(j).get_radius())); });
+    { if (i < N) s.closest = std::min(s.closest, r/(m_system->get_particle(i).get_radius() + m_system->get_particle(j).get_radius())); });
   return s;
 }
 
 std::vector<float> Engine::pair_distribution(double r_max, int bins, int samples) const
 {
-  const int N = m_system->size(), step = std::max(1, N/samples);
+  const int N = this->moving(), step = std::max(1, N/samples);
   double lx, ly, lz;
   this->box(lx, ly, lz);
   std::vector<double> count(bins, 0.0);

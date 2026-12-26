@@ -10,8 +10,8 @@
 #include "simulation.hpp"
 
 /*! One call of the SAMoS interface, such as Potential.add_pair("soft", k=10). What is called is given by `object`
- *  (nlist, constraint, pair, pair_params, bond, angle, external, external_params, pair_align, external_align,
- *  integrator) and `name`. The page makes a list of such calls from its settings. The engine carries the list out, and
+ *  (nlist, constraint, group, pair, pair_params, bond, angle, external, external_params, pair_align,
+ *  pair_align_params, external_align, integrator) and `name`. The page makes a list of such calls from its settings. The engine carries the list out, and
  *  the exported Python script contains the same calls, so the two cannot describe different models. */
 struct Call
 {
@@ -37,6 +37,9 @@ public:
   std::string message() const { return m_message; }
 
   int size() const { return m_system ? m_system->size() : 0; }
+  //! How many particles move. The model can have a group of these, and then the others are a wall. They come last, and
+  //! everything that is counted, averaged or given out in arrays is about the first ones only.
+  int moving() const { return m_moving < 0 ? this->size() : m_moving; }
   bool periodic() const { return m_system->get_periodic(); }
   double time() const { return m_time; }
   long steps() const { return m_steps; }
@@ -46,7 +49,7 @@ public:
   //! The present state in the JSON format of SAMoS
   std::string configuration(const std::string& metadata) const;
 
-  // Arrays with one row per particle
+  // Arrays with one row per particle that moves
   void positions(std::vector<float>&) const;      //!< x, y, z in the box
   void unwrapped(std::vector<float>&) const;      //!< x, y, z without jumps at the boundary
   void directors(std::vector<float>&) const;
@@ -93,6 +96,7 @@ public:
 private:
   struct State { std::vector<double> r, v, n;  std::vector<samos::Quaternion> q;  std::vector<int> image;  std::vector<double> omega; };
 
+  int m_moving = -1;                 //!< -1: all of them
   double m_touching = 1.15;
   bool m_rods = false;
   MessengerPtr m_msg;
