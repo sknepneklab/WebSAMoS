@@ -25,11 +25,18 @@ function active(app) {
   return { quantity, scale, table, swatches: scale.steps?.map(([value, name]) => [scale.colour(value, table), name]) };
 }
 
+/** The same for the colours of the surface */
+function surface({ viewer: { painted } }) {
+  if (!painted) return null;
+  const { quantity, scale, table, beyond, everywhere } = painted;
+  return { quantity, scale, table, beyond, swatches: everywhere === null ? undefined : [[scale.colour(everywhere, table), Math.abs(everywhere) < 1e-3 * scale.high ? 'zero everywhere' : `${format(everywhere)} everywhere`]] };
+}
+
 const gradient = (colours) => `linear-gradient(to right, ${Array.from({ length: 17 }, (_, i) => unpack(colours[Math.min(255, i * 16)])).join(', ')})`;
 
-function labels({ quantity, scale }) {
+function labels({ quantity, scale, beyond }) {
   if (quantity.cyclic) return quantity.cyclic;
-  return [format(scale.low), scale.centre === undefined ? '' : format(scale.centre), format(scale.high)];
+  return [`${beyond ? '≤ ' : ''}${format(scale.low)}`, scale.centre === undefined ? '' : format(scale.centre), `${beyond ? '≥ ' : ''}${format(scale.high)}`];
 }
 
 /** The kinds of arrows on the picture, as [colour, name] */
@@ -37,16 +44,21 @@ const arrows = ({ viewer: { theme }, scene: { view } }) => [...(view.directors ?
 const arrowKey = (list) => list.length > 0 && h('div', { class: 'legend__arrows' }, ...list.map(([colour, name]) =>
   h('span', { html: `<svg viewBox="0 0 20 8" aria-hidden="true"><path d="M0 4 H14" stroke="${colour}" stroke-width="2"/><path d="M12 0.5 L20 4 L12 7.5 Z" fill="${colour}"/></svg>${name}` })));
 
-export function updateLegends(app) {
-  const item = active(app), key = arrowKey(arrows(app));
-  if (!item) return $('legends').replaceChildren(...(key ? [h('div', { class: 'legend' }, key)] : []));
+function scaleOf(item) {
   const { quantity, table, swatches } = item;
   const title = h('div', { class: 'legend__title' }, quantity.label, quantity.symbol && h('span', {}, ` ${quantity.symbol}`));
-  $('legends').replaceChildren(h('div', { class: 'legend' }, title, ...(swatches
-    ? [h('div', { class: 'legend__steps' }, ...swatches.map(([colour, name]) => h('div', {}, h('i', { style: `background:${unpack(colour)}` }), name)))]
-    : [h('div', { class: 'legend__bar', style: `background:${gradient(table)}` }),
-      h('div', { class: 'legend__labels' }, ...labels(item).map((text) => h('span', {}, text))),
-      quantity.below && h('div', { class: 'legend__words' }, h('span', {}, quantity.below), h('span', {}, quantity.above))].filter(Boolean)), ...(key ? [key] : [])));
+  if (swatches) return [title, h('div', { class: 'legend__steps' }, ...swatches.map(([colour, name]) => h('div', {}, h('i', { style: `background:${unpack(colour)}` }), name)))];
+  return [title, h('div', { class: 'legend__bar', style: `background:${gradient(table)}` }),
+    h('div', { class: 'legend__labels' }, ...labels(item).map((text) => h('span', {}, text))),
+    quantity.below && h('div', { class: 'legend__words' }, h('span', {}, quantity.below), h('span', {}, quantity.above))];
+}
+
+export function updateLegends(app) {
+  const item = active(app), under = surface(app), key = arrowKey(arrows(app));
+  $('legends').replaceChildren(...[
+    (item || key) && h('div', { class: 'legend' }, ...(item ? scaleOf(item) : []), key),
+    under && h('div', { class: 'legend' }, ...scaleOf(under)),
+  ].filter(Boolean));
 }
 
 /** Draw the legend and a line of text with the main settings into an exported picture. */
@@ -63,29 +75,32 @@ export function drawLegends(ink, app, canvas, ratio) {
     ink.fillStyle = theme.ink(1);
   };
   ink.textBaseline = 'top';
-  const item = active(app);
-  if (item) {
-    const { quantity, scale, table, swatches } = item;
-    box(12, 12, 200, 52);
+  let next = 12;                                      // where the next box begins
+  const bar = (item) => {
+    const { quantity, scale, table, swatches } = item, top = next - 12;
+    next += 58;
+    box(12, top + 12, 200, 52);
     ink.font = `600 12px ${font}`;
     ink.textAlign = 'left';
-    ink.fillText(quantity.label, 22, 19);
+    ink.fillText(quantity.power ? `${quantity.label} ${quantity.symbol}` : quantity.label, 22, top + 19);
     const bars = swatches ? swatches.map(([colour]) => colour) : Array.from({ length: 180 }, (_, i) => scale.colour(scale.low + ((i + 0.5) / 180) * (scale.high - scale.low), table));
     bars.forEach((colour, i) => {
       ink.fillStyle = unpack(colour);
-      ink.fillRect(22 + (i * 180) / bars.length, 36, 180 / bars.length + 0.5, 9);
+      ink.fillRect(22 + (i * 180) / bars.length, top + 36, 180 / bars.length + 0.5, 9);
     });
     ink.fillStyle = theme.ink(1);
     ink.font = `11px ${font}`;
     const marks = swatches ? swatches.map(([, name]) => name) : labels(item);
     marks.forEach((mark, i) => {
       ink.textAlign = swatches ? 'center' : i === 0 ? 'left' : i === marks.length - 1 ? 'right' : 'center';
-      ink.fillText(mark, swatches ? 22 + (180 * (i + 0.5)) / marks.length : 22 + (180 * i) / (marks.length - 1), 49);
+      ink.fillText(mark, swatches ? 22 + (180 * (i + 0.5)) / marks.length : 22 + (180 * i) / (marks.length - 1), top + 49);
     });
-  }
-  const kinds = arrows(app);
+  };
+  const item = active(app), under = surface(app), kinds = arrows(app);
+  if (item) bar(item);
   if (kinds.length) {
-    const top = item ? 70 : 12;
+    const top = next;
+    next += 28;
     ink.font = `11px ${font}`;
     ink.textAlign = 'left';
     box(12, top, 200, 22);
@@ -99,6 +114,7 @@ export function drawLegends(ink, app, canvas, ratio) {
       ink.fillText(name, x + 26, top + 6);
     });
   }
+  if (under) bar(under);
   const { system, activity, dynamics } = app.scene, s = app.frame.status;
   const line = [`SAMoS Explorer · ${s.particles} particles · φ = ${system.packing}`, ...(isActive(app.scene) ? [`F = ${activity.force}`, `Dᵣ = ${activity.Dr}`] : isVicsek(app.scene) ? [`v₀ = ${dynamics.speed}`, `η = ${dynamics.noise}`] : []),
     ...(['brownian', 'nvt'].includes(dynamics.integrator) ? [`T = ${dynamics.temperature}`] : []), `t = ${s.time.toFixed(1)}`].join(' · ');

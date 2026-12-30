@@ -211,20 +211,20 @@ void main() {
 }`;
 
 const SHEET_VERTEX = `${VIEW}
-in vec3 position, normal; in vec2 grid; uniform float scale;
-out vec3 v_at, v_normal, v_place; out vec2 v_grid;
+in vec3 position, normal; in vec2 grid; in vec4 paint; uniform float scale;
+out vec3 v_at, v_normal, v_place, v_paint; out vec2 v_grid;
 void main() {
-  v_place = position * scale; v_at = toView(v_place); v_normal = axes * normal; v_grid = grid;
+  v_place = position * scale; v_at = toView(v_place); v_normal = axes * normal; v_grid = grid; v_paint = paint.rgb;
   gl_Position = project(v_at);
 }`;
 const SHEET_FRAGMENT = `${LIGHT}
-in vec3 v_at, v_normal, v_place; in vec2 v_grid;
-uniform vec3 tint, line, low, high; uniform vec2 lines; uniform float opacity;
+in vec3 v_at, v_normal, v_place, v_paint; in vec2 v_grid;
+uniform vec3 tint, line, low, high; uniform vec2 lines; uniform float opacity; uniform bool painted;
 void main() {
   if (any(lessThan(v_place, low)) || any(greaterThan(v_place, high))) discard;
   vec3 front = eye > 0.0 ? normalize(vec3(0.0, 0.0, eye) - v_at) : vec3(0.0, 0.0, 1.0), n = normalize(v_normal);
   float facing = dot(n, front); n = facing < 0.0 ? -n : n; facing = abs(facing);
-  vec3 colour = shade(tint, n); float a = opacity * (1.0 + 1.2 * pow(1.0 - facing, 2.0));
+  vec3 colour = painted ? mix(v_paint, shade(v_paint, n), 0.6) : shade(tint, n); float a = opacity * (1.0 + 1.2 * pow(1.0 - facing, 2.0));
   if (lines.x > 0.0) {
     vec2 g = v_grid * lines, d = abs(fract(g - 0.5) - 0.5) / max(vec2(1e-6), fwidth(g));
     float on = (1.0 - min(1.0, min(d.x, d.y) / 1.1)) * min(1.0, 0.35 / max(fwidth(g).x, fwidth(g).y));
@@ -269,10 +269,10 @@ export class Painter {
     this.lines = instanced(LINE_VERTEX, LINE_FRAGMENT, ['width', 'lift'], [['a', 3], ['b', 3], ['colour', 4, true]]);
     this.rods = instanced(ROD_VERTEX, ROD_FRAGMENT, ['radius'], [['a', 3], ['b', 3], ['colour', 4, true]]);
     this.arrows = instanced(ARROW_VERTEX, ARROW_FRAGMENT, ['lift', 'head', 'ink'], [['a', 3], ['b', 3]]);
-    this.sheet = this.#program(SHEET_VERTEX, SHEET_FRAGMENT, ['scale', 'tint', 'line', 'low', 'high', 'lines', 'opacity']);
+    this.sheet = this.#program(SHEET_VERTEX, SHEET_FRAGMENT, ['scale', 'tint', 'line', 'low', 'high', 'lines', 'opacity', 'painted']);
     this.sheet.vao = gl.createVertexArray();
     gl.bindVertexArray(this.sheet.vao);
-    this.sheet.buffers = [['position', 3], ['normal', 3], ['grid', 2]].map(([name, size]) => this.#attribute(this.sheet, name, size, gl.FLOAT, 0));
+    this.sheet.buffers = [['position', 3], ['normal', 3], ['grid', 2], ['paint', 4, true]].map(([name, size, bytes]) => this.#attribute(this.sheet, name, size, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, 0));
     this.sheet.triangles = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sheet.triangles);
     gl.bindVertexArray(null);
@@ -312,14 +312,24 @@ export class Painter {
     this.sheet.count = mesh ? mesh.triangles.length : 0;
     if (!mesh) return;
     gl.bindVertexArray(this.sheet.vao);
-    [mesh.positions, mesh.normals, mesh.grid ?? new Float32Array((mesh.positions.length / 3) * 2)].forEach((data, i) => {
+    const n = mesh.positions.length / 3;
+    [mesh.positions, mesh.normals, mesh.grid ?? new Float32Array(2 * n), new Uint32Array(n)].forEach((data, i) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.sheet.buffers[i]);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     });
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sheet.triangles);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.triangles, gl.DYNAMIC_DRAW);
     gl.bindVertexArray(null);
-    Object.assign(this.sheet, { mesh: mesh.triangles, middles: middles(mesh), sorted: new Uint32Array(mesh.triangles.length), seenFrom: null });
+    Object.assign(this.sheet, { mesh: mesh.triangles, middles: middles(mesh), sorted: new Uint32Array(mesh.triangles.length), seenFrom: null, painted: false });
+  }
+
+  /** Give each corner of the surface a colour of its own, or none if the surface has one colour. */
+  paintSheet(colours) {
+    const gl = this.gl;
+    this.sheet.painted = !!colours;
+    if (!colours) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.sheet.buffers[3]);
+    gl.bufferData(gl.ARRAY_BUFFER, colours, gl.STATIC_DRAW);
   }
 
   /** What is transparent has to be drawn from back to front. This is needed again only when the view has turned. */
@@ -446,6 +456,7 @@ export class Painter {
     gl.uniform3fv(at.low, low);
     gl.uniform3fv(at.high, high);
     gl.uniform1f(at.opacity, opacity);
+    gl.uniform1i(at.painted, this.sheet.painted ? 1 : 0);
     gl.enable(gl.BLEND);
     gl.depthMask(solid);
     gl.drawElements(gl.TRIANGLES, this.sheet.count, gl.UNSIGNED_INT, 0);

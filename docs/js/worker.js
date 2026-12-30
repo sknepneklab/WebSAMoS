@@ -5,6 +5,7 @@
 
 import createWebSAMoS from '../engine/websamos.mjs';
 import { hasRods, isFlat, isSurface } from './scene.js';
+import { curvatures } from './surfaces.js';
 import { Simulation } from './simulation.js';
 
 const LONGEST_FRAME = 40;          // ms spent stepping before a frame is sent, whatever stepsPerFrame says
@@ -58,7 +59,7 @@ function fixed(take) {
     types: take(engine.types()), molecules: take(engine.molecules()), bonds: take(engine.bonds()),
     mesh: plan.unit && {
       positions: Float32Array.from(plan.unit.positions), normals: plan.unit.normals.slice(), triangles: Uint32Array.from(plan.unit.triangles),
-      grid: plan.unit.grid && Float32Array.from(plan.unit.grid),
+      grid: plan.unit.grid && Float32Array.from(plan.unit.grid), curvature: curvatures(scene.system.space, plan.unit),
     },
   };
 }

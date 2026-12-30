@@ -22,11 +22,18 @@ Results that are known exactly:
 - the Vicsek model: the same mean order as in a separate program that shares no code with SAMoS, for five strengths of the noise. The means differ by less than 0.001 for *η* = 0.1, 0.3 and 0.7, and by 0.006 and 0.02 near the limit of order, where the order varies slowly
 - particles stay on every surface
 
+The curvatures of all surfaces, for 16 shapes with 400 places each, are compared with textbook formulas (all but the gyroid; they agree to 3e-6 or better) and with how much the normal turns between points close by. The integral of the Gaussian curvature gives the Euler number: 2 for the sphere, the ellipsoid and the peanut, 0 for the torus, and −8 for the gyroid in a cubic box.
+
 One test there is about the picture: the triangles of all surfaces come out complete and from back to front, for six directions each.
 
 ## Examples (`tests/examples.mjs`)
 
 Presses every button in every guide, and checks what the guides say, for instance that particles that turn rarely form clusters and those that turn often do not, that a swarm on a sphere leaves the poles empty, or that the charges on a sphere have 12 more fives than sevens.
+
+What the guides say about curvature was measured too:
+
+- 400 charges on a torus (3 seeds): 92 % of the fives sit on the outside, where the curvature is positive, against 63 % of the sixes and 46 % of the sevens. On an ellipsoid three times as long as wide, the curvature at the fives is 3.4 times that at the sixes (2 seeds).
+- Active nematic: about 1 % of the particles have no common axis with their neighbours. The curvature at these places is 3.7 times the mean on the ellipsoid and 2.4 times on the peanut. On the torus no such places are left after a time of 60.
 
 The Vicsek examples were set up from measurements over several seeds:
 

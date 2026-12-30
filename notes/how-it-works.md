@@ -64,6 +64,17 @@ The wall is a row of glued discs of diameter 1, as in Henkes, Fily and Marchetti
 
 A transparent surface has to be drawn from back to front, because what is drawn later covers what is there already. `docs/js/view/order.js` sorts its triangles by their depth. The order changes only when the view turns, not when it moves or zooms.
 
+## Curvature
+
+`curvatureAt` in `docs/js/surfaces.js` finds the mean curvature *H* and the Gaussian curvature *K* from the first and second derivatives of the equation *g* = 0 of a surface, which are taken as differences. The worker does this once for each corner of the mesh, and the page turns the numbers into colours.
+
+- Lengths are in particle diameters, so *H* is in 1/diameter and *K* in 1/diameter². They change with the number of particles, because the surface grows with it.
+- *H* is positive where the surface bulges outwards. The saddle and the bump have no outside, and upwards counts there. The two sides of the gyroid are alike, so its sign has no meaning.
+- Zero always has the colour in the middle, and both signs have the same scale.
+- If less than 5 % of the area is curved more than twice as much as the rest, as at the top of the bump, the scale leaves this part out. The numbers at its ends then have the signs ≤ and ≥.
+- The gyroid of SAMoS is a level set of sines and cosines, as usual. It is close to the minimal surface but not the same: *H* is not quite zero. Its scale follows from *K*, so that such small values look small.
+- The surface has violet and orange, which no other scale uses, so that fives (blue) and sevens (red) can be seen on it.
+
 ## Arrows
 
 Particles can be drawn as arrows instead of balls. The examples around the Vicsek model start that way, because Vicsek's particles are points and have nothing but a place and a direction. Choosing the Vicsek model on the Dynamics tab does the same, and the Display tab has the choice. The arrow has its middle at the place of the particle. It is 1.4 diameters long, but not longer than the mean distance between particles, and never shorter than 9 pixels. Its length has no other meaning. Particles that move both ways are bars without a head.

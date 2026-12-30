@@ -6,7 +6,7 @@
 import { freeSpeed, isVicsek } from '../scene.js';
 import { SURFACES } from '../surfaces.js';
 import { Camera, VIEWS } from './camera.js';
-import { ColourScale, axesColour, chainColour, pack, shownQuantity, unpack, usesAxesColours } from './colour.js';
+import { ColourScale, axesColour, chainColour, pack, paintSurface, shownQuantity, unpack, usesAxesColours } from './colour.js';
 import { Painter } from './gl.js';
 import { Trails } from './trails.js';
 
@@ -39,7 +39,8 @@ export class Viewer {
     this.fps = NaN;
     this.painter.onrestore = () => {
       this.painter.setSheet(this.fixed?.mesh);
-      this.invalidate();
+      this.paintedAs = null;
+      this.recolour();
     };
     this.readTheme();
     new ResizeObserver(() => this.#resize()).observe(stage);
@@ -146,6 +147,7 @@ export class Viewer {
     this.trails.clear();
     this.scale.reset();
     this.painter.setSheet(fixed.mesh);
+    this.paintedAs = null;
     const [x, y, z] = fixed.space === 'slab' ? [fixed.box[0], fixed.box[1], fixed.height] : fixed.box;
     this.half = fixed.wall ? [fixed.wall.edge, fixed.wall.edge, 0] : [x / 2, y / 2, fixed.flat ? 0 : z / 2];
     this.pieces.wall = fixed.wall && this.#wall(fixed.wall);
@@ -221,9 +223,19 @@ export class Viewer {
     return Float32Array.from({ length: N }, (_, i) => DEGREES * Math.atan2(n[3 * i + 1], n[3 * i]));
   }
 
+  /** Colour the surface by its curvature. This changes only with the surface, the choice and the background. */
+  #paintSurface() {
+    const { fixed: { mesh, scale }, dark } = this, { surfaceColour } = this.app.scene.view, as = `${surfaceColour} ${dark}`;
+    if (as === this.paintedAs) return;
+    this.paintedAs = as;
+    this.painted = mesh && surfaceColour !== 'plain' ? paintSurface(mesh, surfaceColour, scale, dark) : null;       // also for the legend
+    this.painter.paintSheet(this.painted?.colours);
+  }
+
   #findColours() {
     const { N, fixed, frame } = this, { scene } = this.app, quantity = shownQuantity(scene);
     if (this.themeFor !== scene.view.background) this.readTheme();
+    this.#paintSurface();
     if (this.colours?.length !== N) this.colours = new Uint32Array(N);
     this.stale = false;
     this.table = null;

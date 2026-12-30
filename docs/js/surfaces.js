@@ -64,6 +64,7 @@ const LENGTH = slider('length', 'Length / radius', 1, 12, 0.1);
  * inside    for a surface with a rim: is a point within it?
  * lines     how many lines are drawn on it along u and v
  * wrap      sides along which it goes on through the periodic boundary
+ * open      it has no outside, and g grows downwards
  */
 export const SURFACES = {
   sphere: {
@@ -91,7 +92,7 @@ export const SURFACES = {
     size: (s, k) => [['Radii', k, k * s.tube]],
   },
   saddle: {
-    label: 'Saddle', lines: [8, 24], shape: [slider('bend', 'Bending', 0.1, 1.8, 0.05, 'Radius of the rim divided by the radius of curvature in the middle.')],
+    label: 'Saddle', lines: [8, 24], open: true, shape: [slider('bend', 'Bending', 0.1, 1.8, 0.05, 'Radius of the rim divided by the radius of curvature in the middle.')],
     value: ({ bend }) => (x, y, z) => 0.5 * bend * (x * x - y * y) - z,
     mesh: ({ bend }) => sheet(40, 128, (u, v) => {
       const x = u * cos(TURN * v), y = u * sin(TURN * v);
@@ -123,7 +124,7 @@ export const SURFACES = {
     size: (s, k) => [['Radius', k], ['Length', k * s.length]],
   },
   bump: {
-    label: 'Bump', lines: [20, 20], wrap: [true, true, false],
+    label: 'Bump', lines: [20, 20], open: true, wrap: [true, true, false],
     shape: [slider('height', 'Height / box side', 0, 0.8, 0.01), slider('width', 'Width / box side', 0.05, 0.17, 0.01)],
     value: ({ height, width }) => (x, y, z) => height * exp(-(x * x + y * y) / (2 * width * width)) - z,
     mesh: ({ height, width }) => sheet(96, 96, (u, v) => [u - 0.5, v - 0.5, height * exp(-((u - 0.5) ** 2 + (v - 0.5) ** 2) / (2 * width * width))]),
@@ -188,6 +189,58 @@ export function unitSurface(name, shape) {
     normals.set(d.map((x) => x / size), i);
   }
   return { positions, triangles, grid, normals, sums, area, value };
+}
+
+/**
+ * The mean and the Gaussian curvature of the surface g = 0 at one of its points, from the first and second derivatives of g.
+ * The mean curvature is positive if the surface bulges to the side where g grows.
+ */
+export function curvatureAt(g, [x, y, z]) {
+  const e = 1e-4, middle = g(x, y, z), at = [g(x + e, y, z), g(x - e, y, z), g(x, y + e, z), g(x, y - e, z), g(x, y, z + e), g(x, y, z - e)];
+  const [a, b, c] = [0, 2, 4].map((i) => (at[i] - at[i + 1]) / (2 * e)), [aa, bb, cc] = [0, 2, 4].map((i) => (at[i] + at[i + 1] - 2 * middle) / (e * e));
+  const mixed = (h) => (h(e, e) + h(-e, -e) - h(e, -e) - h(-e, e)) / (4 * e * e);
+  const ab = mixed((s, t) => g(x + s, y + t, z)), ac = mixed((s, t) => g(x + s, y, z + t)), bc = mixed((s, t) => g(x, y + s, z + t));
+  const square = a * a + b * b + c * c, along = a * a * aa + b * b * bb + c * c * cc + 2 * (a * b * ab + a * c * ac + b * c * bc);
+  return {
+    mean: (square * (aa + bb + cc) - along) / (2 * square ** 1.5),
+    gauss: (a * a * (bb * cc - bc * bc) + b * b * (aa * cc - ac * ac) + c * c * (aa * bb - ab * ab)
+      + 2 * (a * b * (ac * bc - ab * cc) + a * c * (ab * bc - ac * bb) + b * c * (ab * ac - aa * bc))) / (square * square),
+  };
+}
+
+/**
+ * Both curvatures at all corners of the mesh, at size 1. reach: the colours go from -reach to reach. Where a small part of the
+ * surface is curved much more than the rest, reach leaves it out (beyond), or nothing else could be seen. even: the same everywhere.
+ */
+export function curvatures(name, { value, positions, triangles, sums, area }) {
+  const n = positions.length / 3, share = new Float64Array(n), side = SURFACES[name].open ? -1 : 1, out = {};
+  for (let t = 0; t < triangles.length; t++) {
+    const k = Math.floor(t / 3);
+    share[triangles[t]] += (sums[k] - (k ? sums[k - 1] : 0)) / (3 * area);
+  }
+  for (const key of ['gauss', 'mean']) out[key] = { values: new Float32Array(n) };
+  for (let i = 0; i < n; i++) {
+    const { gauss, mean } = curvatureAt(value, project(value, positions.slice(3 * i, 3 * i + 3)));
+    out.gauss.values[i] = gauss;
+    out.mean.values[i] = side * mean;
+  }
+  for (const one of Object.values(out)) {
+    const size = one.values.map(Math.abs), order = Uint32Array.from(size, (_, i) => i).sort((i, j) => size[i] - size[j]);
+    let sum = 0, k = 0;
+    while (k < n - 1 && (sum += share[order[k]]) < 0.95) k++;
+    one.most = size[order[n - 1]];
+    one.reach = one.most > 2 * size[order[k]] ? size[order[k]] : one.most;
+  }
+  // One of the two can be zero, or nearly so, as on the cylinder and the gyroid. Its scale then follows from the other one.
+  const typical = 0.2 * Math.max(out.mean.reach, sqrt(out.gauss.reach));
+  out.mean.reach = Math.max(out.mean.reach, typical) || 1;
+  out.gauss.reach = Math.max(out.gauss.reach, typical ** 2) || 1;
+  for (const one of Object.values(out)) {
+    const [low, high] = one.values.reduce(([a, b], x) => [Math.min(a, x), Math.max(b, x)], [Infinity, -Infinity]);
+    one.beyond = one.most > 1.001 * one.reach;
+    one.even = high - low < 1e-3 * one.reach;
+  }
+  return out;
 }
 
 /** A point drawn evenly from the surface. */

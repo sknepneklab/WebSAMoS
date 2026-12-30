@@ -164,7 +164,7 @@ export class App {
   #changeView(key) {
     if (key === 'perspective') this.viewer.camera.perspective = this.scene.view.perspective && !isFlat(this.scene);
     this.show();
-    if (['colour', 'shape', 'caps', 'directors', 'velocities', 'slice', 'trails', 'labels'].includes(key)) this.sidebar.renderPanel();
+    if (['colour', 'surfaceColour', 'shape', 'caps', 'directors', 'velocities', 'slice', 'trails', 'labels'].includes(key)) this.sidebar.renderPanel();
     if (key === 'graph') this.emit('graph');
     this.emit('look');
   }

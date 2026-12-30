@@ -13,10 +13,14 @@ const RAMPS = {
   // From left (-180°) over down, right and up back to left. Up is light and down is dark, so it does not take colour vision.
   directions: ['#3d8fc9', '#4a5bb5', '#5b3a8e', '#a9477f', '#e07b39', '#efb03c', '#ece268', '#74c08d', '#3d8fc9'],
   diverging: ['#2166ac', '#4393c3', '#92c5de', '#d1e5f0', '#f7f7f2', '#fddbc7', '#f4a582', '#d6604d', '#b2182b'],
+  // For surfaces. Its hues are not those of the other scales, so particles stand out from what they lie on, and it is grey in
+  // the middle, so that a flat surface stands out from the background.
+  curvature: ['#542788', '#7a6bac', '#a9a5cd', '#cbcbe0', '#dedddb', '#f3d3a5', '#f3b265', '#dc7f14', '#ad5206'],
 };
 const DARK = {
   blues: ['#1b2a40', '#1d4370', '#1f5ea3', '#2f7dcc', '#5597dd', '#86b8ec', '#bcd9f7', '#e8f3fd'],
   diverging: ['#7db8ea', '#5a93c8', '#47709a', '#3f5270', '#3a3f4a', '#6b4a4c', '#9c5550', '#cf6558', '#f2806e'],
+  curvature: ['#b9a5ec', '#8f7cc4', '#685a94', '#4a4566', '#3a3f4a', '#5e4b38', '#8c6430', '#bf8228', '#f0a53c'],
 };
 
 /** 256 colours of a ramp, each packed the way WebGL reads four bytes. */
@@ -65,6 +69,12 @@ export const QUANTITIES = {
   height: { label: 'Height', symbol: 'z', needs: (scene) => !isFlat(scene) },
 };
 
+/** What a curved surface can be coloured by. power: a surface that is s times larger has a value that is s^power times smaller. */
+export const CURVATURES = {
+  gauss: { label: 'Gaussian curvature', symbol: 'K', below: 'saddle', above: 'dome or bowl', power: 2 },
+  mean: { label: 'Mean curvature', symbol: 'H', below: 'hollow', above: 'bulge', power: 1 },
+};
+
 /** The quantity to colour particles by at the moment, if there is any. */
 export function shownQuantity(scene) {
   const quantity = QUANTITIES[scene.view.colour];
@@ -95,7 +105,7 @@ export class ColourScale {
     this.quantity = quantity;
     this.steps = quantity.steps?.(scene) ?? null;
     this.centre = this.steps ? 6 : quantity.centre;
-    const range = this.steps ? [3, 9] : quantity.cyclic ? [-180, 180] : quantity.range;
+    const range = this.steps ? [4.4, 7.6] : quantity.cyclic ? [-180, 180] : quantity.range;
     if (range) {
       [this.low, this.high] = range;
       return;
@@ -114,7 +124,7 @@ export class ColourScale {
   }
 
   table(map, dark) {
-    return ramp(this.quantity.cyclic ? 'directions' : this.centre !== undefined ? 'diverging' : map, dark);
+    return ramp(this.quantity.power ? 'curvature' : this.quantity.cyclic ? 'directions' : this.centre !== undefined ? 'diverging' : map, dark);
   }
 
   /** Packed colour of one value. */
@@ -122,4 +132,13 @@ export class ColourScale {
     const u = (value - this.low) / (this.high - this.low);
     return colours[Math.max(0, Math.min(255, Math.round(255 * u))) || 0];
   }
+}
+
+/** The colours of a surface that is size times larger than its mesh: one for each corner, with their scale */
+export function paintSurface({ curvature }, key, size, dark) {
+  const { values, reach, beyond, even } = curvature[key], quantity = CURVATURES[key], unit = size ** -quantity.power;
+  const scale = Object.assign(new ColourScale(), { quantity, centre: 0, low: -reach, high: reach }), table = scale.table(null, dark);
+  const colours = Uint32Array.from(values, (x) => scale.colour(x, table));
+  Object.assign(scale, { low: -reach * unit, high: reach * unit });
+  return { quantity, scale, table, colours, beyond, everywhere: even ? values[0] * unit : null };
 }

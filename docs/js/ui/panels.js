@@ -10,6 +10,11 @@ import { controls, live, metrics } from './controls.js';
 import { download, format, h } from './dom.js';
 import { GRAPHS, graphKey, graphsFor, histogram } from './graphs.js';
 
+/** What the curvatures mean, in the words of the page */
+const CURVED = {
+  gauss: 'The Gaussian curvature <i>K</i> is the product of the two principal curvatures. It is positive on a dome or in a bowl, negative on a saddle, and zero where the surface can be rolled out flat.',
+  mean: 'The mean curvature <i>H</i> is half the sum of the two principal curvatures. It is positive where the surface bulges to the outside. On the bump and the saddle, upwards counts as outside. The gyroid has two equal sides, so there the sign only tells them apart.',
+};
 const Dr = '<i>D</i><sub>r</sub>', v0 = '<i>v</i><sub>0</sub>';
 const button = (label, onclick, properties = {}) => h('button', { type: 'button', class: 'button', onclick, ...properties }, label);
 
@@ -180,6 +185,8 @@ export function panels(app) {
           select('view', 'map', 'Colours for amounts', [['viridis', 'Viridis'], ['blues', 'Blues']]),
           h('label', { class: 'checkbox' }, held, 'Keep the present colour range'),
         ],
+        surface && select('view', 'surfaceColour', 'Surface', [['plain', 'Plain'], ['gauss', 'Gaussian curvature'], ['mean', 'Mean curvature']]),
+        surface && view.surfaceColour !== 'plain' && help(CURVED[view.surfaceColour] + ' The colours are clearest if the surface is opaque and the particles are small.'),
         select('view', 'background', 'Background', [['paper', 'Paper'], ['white', 'White'], ['black', 'Black']])),
       section('Directors and velocities',
         checkbox('view', 'directors', 'Directors as arrows'),
@@ -328,6 +335,7 @@ export function panels(app) {
       h('h3', {}, 'Curved surfaces'),
       rich('p', 'A surface is given by an equation <i>g</i>(<b>r</b>) = 0. After every step, particles are put back onto it, and velocities and directions are turned into the plane that touches it. Forces act along the straight line between particles, and only the part along the surface moves them.'),
       rich('p', 'The saddle has a rim, where particles are reflected. All other surfaces are closed or go on through the periodic boundary.'),
+      rich('p', 'On the Display tab a surface can be coloured by its mean or its Gaussian curvature.'),
       h('h3', {}, 'What the measures mean'),
       rich('p', '<b>Polar order</b> |⟨<b>n</b>⟩| is 1 if all particles point the same way and close to 0 if they point anywhere. <b>Nematic order</b> asks the same about axes. On closed surfaces particles cannot all point the same way. <b>Rotation as one</b> is large if all of them circle around a common axis. For an even swirl on a sphere it is π/4 ≈ 0.79.'),
       rich('p', '<b>Sixfold order</b> |<i>ψ</i><sub>6</sub>| is 1 for a particle whose neighbours form a regular hexagon.'),

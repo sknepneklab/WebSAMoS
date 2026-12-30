@@ -6,6 +6,7 @@ import { EXAMPLES, EXAMPLE_GROUPS } from '../docs/examples/index.js';
 import { fitStep } from '../docs/js/model.js';
 import { GROUPS, clone, readScene } from '../docs/js/scene.js';
 import { REFERENCES } from '../docs/js/references.js';
+import { curvatureAt } from '../docs/js/surfaces.js';
 import { advance, check, dot, mean, rows, runTests, scene, simulate } from './common.mjs';
 import { softest } from './modes.mjs';
 
@@ -50,6 +51,11 @@ function covered(s) {
   const probe = simulate({ system: { ...s.scene.system, particles: s.plan.N, seed: 77 }, forces: { pair: 'none' }, activity: { force: 0 } }), r = rows(s.engine.positions());
   return mean(rows(probe.engine.positions()).slice(0, 600).map((a) => (r.some((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1.5) ? 1 : 0)));
 }
+
+/** What a button in a guide sets */
+const button = (id, label) => EXAMPLES.find((e) => e.id === id).guide.sections.flatMap((s) => s.tries ?? []).find((t) => t.label === label).set;
+/** The Gaussian curvature at the place of each particle, on a surface of size 1 */
+const curvature = ({ engine, plan }) => rows(engine.positions()).map((r) => curvatureAt(plan.unit.value, r.map((x) => x / plan.scale)).gauss);
 
 const buttons = (chosen) => () => {
   for (const { id, scene: source, guide } of chosen) {
@@ -365,6 +371,34 @@ runTests({
     say('largest force on 400 charges', status(s).maxForce, status(s).maxForce < 1e-6);
     say('sum of 6 - neighbours', defects(s), defects(s) === 12);
     say('twelve charges have five neighbours each', [...twelve.engine.values('neighbours')].join(' '), twelve.engine.values('neighbours').every((n) => n === 5));
+  },
+  // The fives and sevens of a crystal on surfaces with the colours of their curvature
+  'where charges go'() {
+    const at = (label, seed) => {
+      const s = simulate({ ...press(scene(example('thomson')), { ...button('thomson', label), 'system.seed': seed }) }), K = [];
+      s.engine.run(3000);
+      const n = [...s.engine.values('neighbours')], all = curvature(s);
+      for (const [k, test] of [[5, (x) => x <= 5], [6, (x) => x === 6], [7, (x) => x >= 7]]) K[k] = all.filter((_, i) => test(n[i]));
+      return K;
+    };
+    const torus = [1, 2, 3].map((seed) => at('A torus', seed)), long = [1, 2].map((seed) => at('A long ellipsoid', seed)), join = (runs, k) => runs.flatMap((K) => K[k]), outside = (list) => mean(list.map((K) => +(K > 0)));
+    say('torus: fives on the outside', outside(join(torus, 5)), outside(join(torus, 5)) > 0.8);
+    say('torus: sixes on the outside', outside(join(torus, 6)), outside(join(torus, 6)) < 0.7);
+    say('torus: sevens on the outside', outside(join(torus, 7)), outside(join(torus, 7)) < outside(join(torus, 6)));
+    say('long ellipsoid: curvature at fives / at sixes', mean(join(long, 5)) / mean(join(long, 6)), mean(join(long, 5)) > 2 * mean(join(long, 6)));
+  },
+  'where order breaks'() {
+    for (const [label, closed] of [['On an ellipsoid', true], ['On a peanut', true], ['On a torus', false]]) {
+      const s = run('surfaces', 60, button('surfaces', label)), broken = [], all = [];
+      for (let i = 0; i < 10; i++) {
+        advance(s, 400);
+        const order = [...s.engine.values('nematic')], K = curvature(s);
+        broken.push(...K.filter((_, j) => order[j] < 0.6));
+        all.push(...K);
+      }
+      say(`${label}: share of particles without order`, broken.length / all.length, closed ? broken.length > 0 && broken.length < 0.05 * all.length : broken.length === 0);
+      if (closed) say(`${label}: curvature there / mean curvature of all places`, mean(broken) / mean(all), mean(broken) > 2 * mean(all));
+    }
   },
   // Compared in two parts, because these runs are long
   ...Object.fromEntries([['sediment heavy', { 'forces.gravity': 1.5 }], ['sediment warm', { 'activity.force': 0, 'dynamics.temperature': 0.55 }]].map(([name, other]) => [name, () => {

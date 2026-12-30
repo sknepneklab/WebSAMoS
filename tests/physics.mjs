@@ -7,7 +7,8 @@ import { turning } from '../docs/js/model.js';
 import { Random } from '../docs/js/random.js';
 import { backToFront, middles } from '../docs/js/view/order.js';
 import { SPACES } from '../docs/js/scene.js';
-import { SURFACES, unitSurface } from '../docs/js/surfaces.js';
+import { SURFACES, curvatureAt, curvatures, gradient, pointOn, project, unitSurface } from '../docs/js/surfaces.js';
+import { paintSurface } from '../docs/js/view/colour.js';
 
 const alone = { forces: { pair: 'none' } };                      // particles that do not feel each other
 /**
@@ -50,8 +51,82 @@ function displacements(name, parts, theory, memory) {
   }
 }
 
+// The curvatures [K, H] of the surfaces at size 1 from textbook formulas
+/** z = h(x, y), seen from above; d: the derivatives hx, hy, hxx, hxy, hyy */
+const graph = (d) => (s, p) => {
+  const [a, b, aa, ab, bb] = d(s, p), w = 1 + a * a + b * b;
+  return [(aa * bb - ab * ab) / (w * w), -((1 + b * b) * aa - 2 * a * b * ab + (1 + a * a) * bb) / (2 * w ** 1.5)];
+};
+/** A curve turned around an axis; d: the distance r from the axis, r' and r'' */
+const turned = (d) => (s, p) => {
+  const [r, a, aa] = d(s, p), w = 1 + a * a;
+  return [-aa / (r * w * w), (1 / (r * sqrt(w)) - aa / w ** 1.5) / 2];
+};
+const KNOWN = {
+  sphere: () => [1, 1],
+  cylinder: () => [0, 0.5],
+  ellipsoid({ axisY: b, axisZ: c }, [x, y, z]) {
+    const w = x * x + (y * y) / b ** 4 + (z * z) / c ** 4;
+    return [1 / (b * c * w) ** 2, (1 + b * b + c * c - x * x - y * y - z * z) / (2 * (b * c) ** 2 * w ** 1.5)];
+  },
+  torus({ tube: a }, [x, y]) { const out = Math.hypot(x, y); return [(out - 1) / (a * a * out), (2 * out - 1) / (2 * a * out)]; },
+  saddle: graph(({ bend }, [x, y]) => [bend * x, -bend * y, bend, 0, -bend]),
+  bump: graph(({ width: w }, [x, y, z]) => [(-x * z) / w ** 2, (-y * z) / w ** 2, z * (x * x / w ** 4 - 1 / w ** 2), (x * y * z) / w ** 4, z * (y * y / w ** 4 - 1 / w ** 2)]),
+  hourglass: turned(({ waist, waists, length }, [, , z]) => { const k = (2 * PI * waists) / length; return [1 + waist * sin(k * z), waist * k * cos(k * z), -waist * k * k * sin(k * z)]; }),
+  peanut: turned(({ neck: b }, [x]) => {                              // from the square of r and its derivatives
+    const w = sqrt(4 * x * x + b ** 4), r = sqrt(w - 1 - x * x), a = (4 * x) / w - 2 * x, aa = 4 / w - (16 * x * x) / w ** 3 - 2;
+    return [r, a / (2 * r), aa / (2 * r) - (a * a) / (4 * r ** 3)];
+  }),
+};
+/** The same from how the normal turns between points close by, which needs no second derivatives */
+function fromNormals(g, p) {
+  const h = 1e-3, normal = (q) => { const d = gradient(g, q), l = Math.hypot(...d); return d.map((x) => x / l); };
+  const n = normal(p), other = Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], along = dot(other, n), t = other.map((x, k) => x - along * n[k]), l = Math.hypot(...t), one = t.map((x) => x / l);
+  const both = [one, [n[1] * one[2] - n[2] * one[1], n[2] * one[0] - n[0] * one[2], n[0] * one[1] - n[1] * one[0]]];
+  const S = both.map((e) => {
+    const [q, r] = [1, -1].map((s) => project(g, p.map((x, k) => x + s * h * e[k]))), [m, o] = [normal(q), normal(r)];
+    return both.map((f) => dot(m.map((x, k) => x - o[k]), f) / (2 * h));
+  });
+  return [S[0][0] * S[1][1] - S[0][1] * S[1][0], (S[0][0] + S[1][1]) / 2];
+}
+
 const N = 6000;
 const tests = {
+  'curvature of every surface'() {
+    const usual = scene({}).system, random = new Random(21);
+    const forms = [
+      ...Object.keys(SURFACES).map((name) => [name, {}]), ['ellipsoid', { axisY: 0.4, axisZ: 3 }], ['torus', { tube: 0.8 }], ['saddle', { bend: 1.8 }],
+      ['hourglass', { waist: 0.8, waists: 3, length: 6 }], ['bump', { height: 0.8, width: 0.17 }], ['peanut', { neck: 1.02 }], ['peanut', { neck: 2 }],
+    ];
+    // The integral of K over a surface without a rim is 2 pi times its Euler number. The gyroid has -8 in a cubic box.
+    const euler = { sphere: 2, ellipsoid: 2, peanut: 2, torus: 0, cylinder: 0, hourglass: 0, bump: 0, gyroid: -8 };
+    for (const [name, more] of forms) {
+      const shape = { ...usual, ...more }, unit = unitSurface(name, shape), side = SURFACES[name].open ? -1 : 1, label = `${name} ${JSON.stringify(more)}`;
+      let formula = 0, turning = 0;
+      for (let i = 0; i < 400; i++) {
+        const p = pointOn(unit, random), { gauss, mean: half } = curvatureAt(unit.value, p), size = Math.max(Math.abs(gauss), half * half, 0.01);        // the square of a typical curvature here
+        const off = ([K, H]) => Math.max(Math.abs(gauss - K) / size, Math.abs(half - H) / sqrt(size));
+        if (KNOWN[name] && !(name === 'peanut' && Math.hypot(p[1], p[2]) < 0.05)) { const [K, H] = KNOWN[name](shape, p); formula = Math.max(formula, off([K, side * H])); }
+        turning = Math.max(turning, off(fromNormals(unit.value, p)));
+      }
+      if (KNOWN[name]) check(`${label}: as in the textbook, to ${formula.toExponential(1)}`, formula < 1e-4);
+      check(`${label}: as the normal turns, to ${turning.toExponential(1)}`, turning < 2e-3);
+      const { gauss, mean: half } = curvatures(name, unit), corner = new Float64Array(gauss.values.length);
+      unit.triangles.forEach((i, t) => { const k = Math.floor(t / 3); corner[i] += (unit.sums[k] - (k ? unit.sums[k - 1] : 0)) / 3; });
+      const total = gauss.values.reduce((sum, K, i) => sum + K * corner[i], 0) / (2 * PI);
+      if (name in euler) close(`${label}: integral of K / 2 pi`, total, euler[name], more.waists ? 0.2 : 0.03);       // the triangles are too coarse for narrow waists: with half their size it is -0.04, with a quarter -0.01
+      for (const [key, one] of [['K', gauss], ['H', half]]) check(`${label}: the scale of ${key} is ${one.reach.toPrecision(3)}, and the largest value ${one.most.toPrecision(3)}`, one.reach > 0 && one.beyond === one.most > 1.001 * one.reach);
+      const flat = [gauss, half].map((one) => one.even).join();
+      check(`${label}: ${flat} for "the same everywhere"`, flat === (['sphere', 'cylinder'].includes(name) ? 'true,true' : 'false,false'));
+    }
+    // Colours and numbers on the page
+    const unit = unitSurface('torus', usual), mesh = { curvature: curvatures('torus', unit) }, { colours, table, scale } = paintSurface(mesh, 'gauss', 10, false), K = mesh.curvature.gauss.values;
+    const lowest = K.indexOf(K.reduce((a, b) => Math.min(a, b))), highest = K.indexOf(K.reduce((a, b) => Math.max(a, b)));
+    close('a torus ten times larger: end of the scale', scale.low, -1 / (100 * usual.tube * (1 - usual.tube)), 1e-6);
+    check('the inside of the torus has the first colour, and the outside one of the second half', colours[lowest] === table[0] && table.indexOf(colours[highest]) > 150);
+    const sphere = paintSurface({ curvature: curvatures('sphere', unitSurface('sphere', usual)) }, 'mean', 20, true);
+    close('a sphere of radius 20: mean curvature', sphere.everywhere, 0.05, 1e-6);
+  },
   'triangles from back to front'() {                               // not physics, but it needs no browser either
     const random = new Random(9), shape = scene({}).system, corner = (list, t) => list.slice(3 * t, 3 * t + 3).join();
     let slowest = 0;

@@ -1,3 +1,6 @@
+/** Smaller particles on a surface with the colours of its curvature */
+const curved = (label, space, more = {}) => ({ label, set: { 'system.space': space, 'system.particles': 400, 'system.packing': 0.8, ...more, 'view.surfaceColour': 'gauss', 'view.surface': 1, 'view.size': 0.6 } });
+
 export default {
   id: 'thomson',
   label: 'A crystal on a sphere (FIRE)',
@@ -20,6 +23,15 @@ export default {
         ],
       },
       {
+        title: 'Defects and curvature',
+        tries: [
+          curved('A torus', 'torus'), curved('A long ellipsoid', 'ellipsoid', { 'system.axisY': 1, 'system.axisZ': 3 }), curved('A peanut', 'peanut'),
+          { label: 'Without these colours', set: { 'view.surfaceColour': 'plain', 'view.surface': 0.9, 'view.size': 1 } },
+        ],
+        body: ['Fives and sevens are the defects of this crystal. Here the surface has the colour of its Gaussian curvature. Press <b>Run</b> and see where the defects go: fives to places that are curved like a dome, sevens more often to places like a saddle.'],
+        list: ['On the torus about nine of ten fives end up on the outside, where the curvature is positive.', 'On the long ellipsoid fives are most frequent near the two ends.'],
+      },
+      {
         title: 'Things to try',
         tries: [
           { label: '12 charges', set: { 'system.space': 'sphere', 'system.particles': 12, 'system.packing': 0.8 } },
@@ -27,11 +39,11 @@ export default {
           { label: '400 charges', set: { 'system.space': 'sphere', 'system.particles': 400, 'system.packing': 0.8 } },
           { label: 'Another start', run: (app) => app.change('system', 'seed', 1 + Math.floor(Math.random() * 1e6 - 1)) },
           { label: 'On a torus', set: { 'system.space': 'torus', 'system.particles': 400, 'system.packing': 0.8 } },
-          { label: 'On an ellipsoid', set: { 'system.space': 'ellipsoid', 'system.particles': 400, 'system.packing': 0.8 } },
+          { label: 'On an ellipsoid', set: { 'system.space': 'ellipsoid', 'system.axisY': 1, 'system.axisZ': 1.6, 'system.particles': 400, 'system.packing': 0.8 } },
         ],
         list: ['Twelve charges sit on the corners of an icosahedron, and everybody has five neighbours.', 'On a torus the sum of 6 − (number of neighbours) is 0, but the charges crowd on the outside, where they are far from each other.'],
       },
     ],
-    references: ['bausch2003', 'bitzek2006'],
+    references: ['bausch2003', 'bowick2004', 'vitelli2006', 'bitzek2006'],
   },
 };

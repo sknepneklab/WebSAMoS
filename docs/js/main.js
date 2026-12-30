@@ -116,7 +116,7 @@ function overPicture(app) {
   let lastLegend = 0, legendKey = '';
   app.on('coloured', () => {
     const now = performance.now(), { view, system, activity } = app.scene;
-    const key = [view.colour, view.map, view.background, view.directors, view.velocities, system.space, system.fraction, activity.force, activity.force2, app.viewer.dark].join('|');
+    const key = [view.colour, view.map, view.background, view.directors, view.velocities, system.space, system.fraction, activity.force, activity.force2, app.viewer.dark, view.surfaceColour, app.viewer.painted?.scale.high].join('|');
     if (key === legendKey && now - lastLegend < 250) return;
     legendKey = key;
     lastLegend = now;
