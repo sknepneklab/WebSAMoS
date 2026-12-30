@@ -2,7 +2,7 @@
 //
 //   node tests/examples.mjs [words]        "buttons" presses all of them; the other names are those of the examples
 
-import { EXAMPLES } from '../docs/examples/index.js';
+import { EXAMPLES, EXAMPLE_GROUPS } from '../docs/examples/index.js';
 import { fitStep } from '../docs/js/model.js';
 import { GROUPS, clone, readScene } from '../docs/js/scene.js';
 import { REFERENCES } from '../docs/js/references.js';
@@ -36,6 +36,19 @@ function largest(s, time) {
   const list = [];
   for (let i = 0; i < 10; i++) { advance(s, Math.round(time / 10 / s.scene.dynamics.dt)); list.push(status(s).largestCluster); }
   return mean(list);
+}
+
+/** The number of particles in cells of size 4 in the plane: variance / mean, which is 1 if particles do not care about each other */
+function crowding(s) {
+  const [Lx, Ly] = s.plan.box, nx = Math.round(Lx / 4), ny = Math.round(Ly / 4), count = new Array(nx * ny).fill(0);
+  for (const [x, y] of rows(s.engine.positions())) count[Math.min(nx - 1, Math.floor((x / Lx + 0.5) * nx)) * ny + Math.min(ny - 1, Math.floor((y / Ly + 0.5) * ny))]++;
+  const m = mean(count);
+  return mean(count.map((n) => (n - m) ** 2)) / m;
+}
+/** The share of a surface that has a particle closer than 1.5, seen from points that are spread evenly */
+function covered(s) {
+  const probe = simulate({ system: { ...s.scene.system, particles: s.plan.N, seed: 77 }, forces: { pair: 'none' }, activity: { force: 0 } }), r = rows(s.engine.positions());
+  return mean(rows(probe.engine.positions()).slice(0, 600).map((a) => (r.some((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1.5) ? 1 : 0)));
 }
 
 const buttons = (chosen) => () => {
@@ -90,10 +103,110 @@ function swing(s, withModes = false) {
 }
 
 runTests({
-  'buttons one': buttons(EXAMPLES.slice(0, 4)),
-  'buttons two': buttons(EXAMPLES.slice(4, 8)),
-  'buttons three': buttons(EXAMPLES.slice(8, 11)),
-  'buttons four': buttons(EXAMPLES.slice(11)),
+  'buttons one': buttons(EXAMPLE_GROUPS[0][1].slice(0, 4)),
+  'buttons two': buttons(EXAMPLE_GROUPS[0][1].slice(4)),
+  'buttons three': buttons(EXAMPLE_GROUPS[1][1]),
+  'buttons four': buttons(EXAMPLE_GROUPS[2][1]),
+  'buttons five': buttons(EXAMPLE_GROUPS.slice(3).flatMap(([, list]) => list)),
+
+  'vicsek model'() {
+    const { sections } = EXAMPLES.find((e) => e.id === 'vicsek').guide, noise = sections[1].tries, paper = sections[2].tries;
+    const order = (set, steps, last = 40) => { const s = run('vicsek', steps, set), list = []; for (let i = 0; i < last; i++) { if (i) advance(s, 20); list.push(status(s).polar); } return mean(list); };
+    const start = order({}, 1, 1), all = noise.map((t) => order(t.set, 1500));
+    say('order after one step', start, start < 0.1);
+    noise.forEach((t, i) => say(`order, ${t.label.toLowerCase()}`, all[i], [all[i] > 0.95, all[i] > 0.75, all[i] > 0.15 && all[i] < 0.6, all[i] < 0.1][i]));
+    const thin = order({ 'system.packing': 0.1, 'dynamics.noise': 0.3 }, 1500), dense = order({ 'system.packing': 0.8, 'dynamics.noise': 0.3 }, 1500);
+    say('order at a noise of 0.3, few and many per area', `${thin.toFixed(2)} ${dense.toFixed(2)}`, thin < 0.4 && dense > 0.7);
+    // The figure of the paper: [order of all, order of those in range of each other], averaged over several starts
+    const near = (s) => { const [L] = s.plan.box, r = rows(s.engine.positions()), n = rows(s.engine.directors()), list = []; r.forEach((a, i) => { for (let j = 0; j < i; j++) if (Math.hypot(...[0, 1].map((k) => { const d = a[k] - r[j][k]; return d - L * Math.round(d / L); })) < 2) list.push(dot(n[i], n[j])); }); return mean(list); };
+    const figure = (button, steps) => { const list = [1, 2, 3, 4, 5, 6].map((seed) => { const s = run('vicsek', steps, { ...button.set, 'system.seed': seed }); return [status(s).polar, near(s)]; }); return [0, 1].map((k) => mean(list.map((x) => x[k]))); };
+    const groups = figure(paper[0], 100), later = figure(paper[0], 3000), noisy = figure(paper[1], 1000), calm = figure(paper[2], 300);
+    say('few, little noise, 100 steps: order of all', groups[0], groups[0] < 0.5);
+    say('and of neighbours', groups[1], groups[1] > 0.95);
+    say('3000 steps: order of all', later[0], later[0] > 0.9);
+    say('many, much noise: order of all', noisy[0], Math.abs(noisy[0] - 0.8) < 0.06);
+    say('many, little noise: order of all', calm[0], calm[0] > 0.98);
+  },
+  bands() {
+    /** Averages over a run: how uneven strips across the long side are, the densest and the thinnest one, and the slopes in front of a band and behind it */
+    const look = (set, steps = 2000) => {
+      const s = run('bands', steps, set), [L] = s.plan.box, bins = Math.round(L / 6), sum = { uneven: 0, top: 0, low: 0, front: 0, back: 0, along: 0, order: 0 }, T = 30;
+      for (let k = 0; k < T; k++) {
+        advance(s, 40);
+        const p = new Array(bins).fill(0), way = mean(rows(s.engine.directors()).map((d) => d[0]));
+        for (const [x] of rows(s.engine.positions())) p[Math.min(bins - 1, Math.floor((x / L + 0.5) * bins))] += bins / s.plan.N;
+        const steps = p.map((x, i) => (p[(i + 1) % bins] - x) * Math.sign(way));                 // going with the motion
+        const now = { uneven: Math.sqrt(mean(p.map((x) => (x - 1) ** 2))), top: Math.max(...p), low: Math.min(...p), front: Math.max(...steps.map((x) => -x)), back: Math.max(...steps), along: Math.abs(way), order: status(s).polar };
+        for (const key of Object.keys(sum)) sum[key] += now[key] / T;
+      }
+      return sum;
+    };
+    const band = look({}), less = look({ 'dynamics.noise': 0.2 }), gas = look({ 'dynamics.noise': 0.6 }, 500), small = look({ 'system.particles': 500, 'system.aspect': 1 }, 1000);
+    say('densest and thinnest strip / mean', `${band.top.toFixed(2)} ${band.low.toFixed(2)}`, band.top > 2.8 && band.low < 0.35);
+    say('order, and its part across the band', `${band.order.toFixed(2)} ${band.along.toFixed(2)}`, band.along > 0.85 * band.order && band.order > 0.3);
+    say('steepest slope in front / behind', band.front / band.back, band.front > 1.15 * band.back);
+    say('unevenness', band.uneven, band.uneven > 0.7);
+    say('less noise: unevenness', less.uneven, less.uneven < 0.75 * band.uneven);
+    say('less noise: order', less.order, less.order > band.order + 0.1);
+    say('too much noise: unevenness and order', `${gas.uneven.toFixed(2)} ${gas.order.toFixed(2)}`, gas.uneven < 0.2 && gas.order < 0.1);
+    say('small box: densest and thinnest strip / mean', `${small.top.toFixed(2)} ${small.low.toFixed(2)}`, small.top < 2.2);
+  },
+  flock() {
+    const s = run('flock', 25), way = (r) => { const from = r.engine.unwrapped().slice(), t = 5; advance(r, t / r.scene.dynamics.dt); const d = rows(r.engine.unwrapped()).map((x, i) => x.map((y, k) => y - from[3 * i + k])); return Math.hypot(...[0, 1].map((k) => mean(d.map((x) => x[k])))) / t; };
+    say('largest cluster', status(s).largestCluster, status(s).largestCluster > 0.9);
+    say('polar order', status(s).polar, status(s).polar > 0.9);
+    say('speed of all together', way(s), way(s) > 1.7);
+    const lost = run('flock', 20, { 'dynamics.noise': 20 });
+    say('much noise: polar order', status(lost).polar, status(lost).polar < 0.25);
+    say('much noise: largest cluster', status(lost).largestCluster, status(lost).largestCluster > 0.05 && status(lost).largestCluster < 0.7);
+    say('much noise: speed of all together', way(lost), way(lost) < 0.3);
+    const loose = run('flock', 20, { 'forces.pair': 'wca' });
+    say('only repulsion: largest cluster', status(loose).largestCluster, status(loose).largestCluster < 0.05);
+    say('only repulsion: polar order', status(loose).polar, status(loose).polar > 0.5);
+  },
+  gradual() {
+    const tries = Object.fromEntries(EXAMPLES.find((e) => e.id === 'gradual').guide.sections[1].tries.map((t) => [t.label, t.set]));
+    const s = run('gradual', 250), body = run('gradual', 120, tries['With a body']), rule = run('gradual', 1000, tries['Vicsek’s own rule']), noisy = run('gradual', 100, tries['Much noise']);
+    say('polar order', status(s).polar, status(s).polar > 0.6);
+    say('crowding', crowding(s), crowding(s) > 20);
+    say('crowding with a body', crowding(body), crowding(body) < crowding(s) / 3);
+    say('order for the rule of Vicsek', status(rule).polar, status(rule).polar > 0.6);
+    say('crowding for the rule of Vicsek', crowding(rule), crowding(rule) < crowding(s) / 3);
+    say('much noise: order', status(noisy).polar, status(noisy).polar < 0.1);
+  },
+  bothways() {
+    /** How many of the pairs in range of each other go more against each other than along */
+    const against = (s) => { const [L] = s.plan.box, r = rows(s.engine.positions()), n = rows(s.engine.directors()); let all = 0, bad = 0; r.forEach((a, i) => { for (let j = 0; j < i; j++) if (Math.hypot(...[0, 1].map((k) => { const d = a[k] - r[j][k]; return d - L * Math.round(d / L); })) < 2) { all++; if (dot(n[i], n[j]) < 0) bad++; } }); return bad / all; };
+    const kinds = EXAMPLES.find((e) => e.id === 'bothways').guide.sections[1].tries, s = run('bothways', 250), at = [];
+    for (let i = 0; i < 6; i++) { advance(s, 400); at.push([status(s).nematic, status(s).polar, against(s)]); }
+    const [nematic, polar, facing] = [0, 1, 2].map((k) => mean(at.map((x) => x[k])));
+    say('nematic order', nematic, nematic > 0.6);
+    say('polar order', polar, polar < 0.4);
+    say('pairs that go against each other', facing, facing > 0.05 && facing < 0.2);
+    const flock = against(run('bothways', 200, kinds[0].set));
+    say('the same with polar alignment', flock, flock < 0.01);
+  },
+  'both ways and back'() {
+    const last = EXAMPLES.find((e) => e.id === 'bothways').guide.sections[1].tries[2], s = run('bothways', 400, last.set), noisy = run('bothways', 100, { 'activity.Dr': 0.3 });
+    say('nematic, nematic: nematic order', status(s).nematic, status(s).nematic > 0.3);
+    say('nematic, nematic: polar order', status(s).polar, status(s).polar < 0.1);
+    say('too much noise: nematic order', status(noisy).nematic, status(noisy).nematic < 0.12);
+  },
+  curved() {
+    const rotation = [1, 2, 3, 4, 5, 6].map((seed) => status(run('curved', 1000, { 'system.seed': seed })).rotation);
+    say('rotation on the torus for six seeds', rotation.map((x) => x.toFixed(2)).join(' '), rotation.filter((x) => x > 0.85).length >= 5);
+    const s = run('curved', 1000), r = rows(s.engine.positions()), ring = mean(r.map((p) => (Math.hypot(p[0], p[1]) > s.plan.scale ? 1 : 0)));
+    say('covered part of the torus', covered(s), covered(s) < 0.45);
+    say('closest pair', status(s).closest, status(s).closest < 0.05);
+    say('particles on the outer half', ring, ring > 0.95);
+    const body = EXAMPLES.find((e) => e.id === 'curved').guide.sections[2].tries[0].set, full = run('curved', 200, body);
+    say('with a body, covered part', covered(full), covered(full) > 0.6);
+    say('with a body, rotation', status(full).rotation, status(full).rotation > 0.8);
+    const sphere = run('curved', 1000, { 'system.space': 'sphere' }), saddle = run('curved', 1500, { 'system.space': 'saddle' });
+    say('sphere: rotation', status(sphere).rotation, status(sphere).rotation > 0.6);
+    say('sphere: covered part', covered(sphere), covered(sphere) < 0.6);
+    say('saddle: particles in the outer third', mean(rows(saddle.engine.positions()).map((p) => (Math.hypot(p[0], p[1]) > 0.667 * saddle.plan.scale ? 1 : 0))), mean(rows(saddle.engine.positions()).map((p) => (Math.hypot(p[0], p[1]) > 0.667 * saddle.plan.scale ? 1 : 0))) > 0.8);
+  },
 
   mips() {
     const on = run('mips', 160), off = run('mips', 40, { 'activity.Dr': 0.5 });

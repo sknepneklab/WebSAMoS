@@ -381,6 +381,59 @@ int main()
     check(throws([&] { e.setup(model("plane", {}, {{"group", "others", {{"type", "2"}}}, SOFT, still}), 0.001); }).find("first") != std::string::npos, "those that move come first");
   });
 
+  test("Steps of the Vicsek model", []
+  {
+    // Two particles in range of each other, across the boundary, and one that is alone
+    const double a = 0.3, b = 1.7, c = 2.5, v0 = 0.8;
+    std::vector<P> three = {{9.6, 0, 0, std::cos(a), std::sin(a), 0}, {-9.4, 0.5, 0, std::cos(b), std::sin(b), 0}, {0, 5, 0, std::cos(c), std::sin(c), 0}};
+    auto rule = [&](double eta) { return model("plane", {}, {{"pair_align", "vicsek", {{"rcut", "1.5"}}}, {"integrator", "vicsek", {{"seed", "3"}, {"v0", std::to_string(v0)}, {"eta", std::to_string(eta)}, {"mu", "0"}}}}); };
+    Engine e;
+    e.create(configuration(20, 20, 10, true, three));
+    e.setup(rule(0.0), 1.0);
+    std::vector<float> r, n, v;
+    check(e.run(1) == 1, "a step longer than a radius");
+    e.unwrapped(r);  e.directors(n);  e.velocities(v);
+    const double both = 0.5*(a + b), angle[3] = {both, both, c};          // two directions of equal weight have their mean in the middle
+    for (int i = 0; i < 3; i++)
+    {
+      close(n[3*i], std::cos(angle[i]), 1e-6, "direction, x");
+      close(n[3*i+1], std::sin(angle[i]), 1e-6, "direction, y");
+      close(r[3*i] - three[i].x, v0*std::cos(angle[i]), 2e-6, "way of one step, x");
+      close(r[3*i+1] - three[i].y, v0*std::sin(angle[i]), 2e-6, "way of one step, y");
+      close(std::hypot(v[3*i], v[3*i+1]), v0, 1e-6, "speed");
+    }
+
+    // The error of one particle on its own: drawn evenly from -pi eta sqrt(dt) to pi eta sqrt(dt)
+    const double eta = 0.4, dt = 0.25, width = M_PI*eta*std::sqrt(dt);
+    e.create(configuration(20, 20, 10, true, {{0, 0, 0, 1, 0, 0}}));
+    e.setup(rule(eta), dt);
+    double before = 0.0, sum = 0.0, squares = 0.0, most = 0.0;
+    const int steps = 20000;
+    for (int k = 0; k < steps; k++)
+    {
+      e.run(1);
+      e.directors(n);
+      const double now = std::atan2(n[1], n[0]), turn = std::remainder(now - before, 2*M_PI);
+      before = now;
+      sum += turn;  squares += turn*turn;  most = std::max(most, std::fabs(turn));
+    }
+    check(most < width + 1e-6 && most > 0.999*width, "largest error");
+    close(sum/steps, 0.0, 4*width/std::sqrt(3.0*steps), "mean error");
+    close(squares/steps, width*width/3, 0.02*width*width/3, "mean square of the error");
+
+    // When the model is new to particles, they start along their directors, whatever their velocity was.
+    e.setup(model("plane", {}, {STILL}), 0.01);
+    e.run(10);
+    e.directors(n);
+    e.setup(rule(0.0), 1.0);
+    e.unwrapped(r);
+    std::vector<float> then;
+    check(e.run(1) == 1, "a step after another model");
+    e.unwrapped(then);
+    close(then[0] - r[0], v0*n[0], 2e-6, "off along the director, x");
+    close(then[1] - r[1], v0*n[1], 2e-6, "off along the director, y");
+  });
+
   test("Rotation around the centre and order on a sphere", []
   {
     std::vector<P> ring;

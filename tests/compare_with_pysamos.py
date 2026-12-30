@@ -31,11 +31,13 @@ def compare(script):
         return get(c, "r") + np.where(np.isfinite(box), box, 0) * get(c, "image")
 
     r = np.abs(path(page) - path(samos)).max()
-    n = np.abs(get(page, "n") - get(samos, "n")).max()
+    # Vicsek particles go along their velocity. SAMoS leaves their directors alone, and the page lets them show the velocity.
+    direction = "v" if "'vicsek'" in script.read_text() else "n"
+    n = np.abs(get(page, direction) - get(samos, direction)).max()
     moved = np.sqrt(((path(page) - path(start)) ** 2).sum(axis=1).mean())
     snapshots = len(list(folder.glob(f"{name}_*.vt*")))
     ok = r < TOLERANCE and n < TOLERANCE and moved > 1e-3 and snapshots > 0
-    return name, ok, f"largest difference of positions {r:.1e}, directors {n:.1e}; particles moved {moved:.2f}; {snapshots} snapshots"
+    return name, ok, f"largest difference of positions {r:.1e}, {dict(n='directors', v='velocities')[direction]} {n:.1e}; particles moved {moved:.2f}; {snapshots} snapshots"
 
 
 if __name__ == "__main__":

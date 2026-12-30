@@ -7,7 +7,7 @@ import { EXAMPLES } from '../examples/index.js';
 import { EngineClient } from './engine-client.js';
 import { fitStep } from './model.js';
 import { needsCorrections, pythonScript } from './pysamos.js';
-import { FORMAT, VERSION, clone, defaultScene, isFlat, isSurface, readScene } from './scene.js';
+import { FORMAT, VERSION, clone, defaultScene, isFlat, isSurface, isVicsek, readScene } from './scene.js';
 import { $, download, h } from './ui/dom.js';
 import { History } from './ui/graphs.js';
 import { icon } from './ui/icons.js';
@@ -299,6 +299,7 @@ export class App {
 
   #runName() {
     const { system, activity, alignment, dynamics } = this.scene;
+    if (isVicsek(this.scene)) return `φ = ${system.packing}, v₀ = ${dynamics.speed}, η = ${dynamics.noise}, r₀ = ${alignment.range}`;
     return [`φ = ${system.packing}`, `F = ${activity.force}`, `Dᵣ = ${activity.Dr}`, ...(alignment.pair !== 'none' ? [`J = ${alignment.J}`] : []),
       ...(alignment.self !== 'none' ? [`τ = ${alignment.tau}`] : []), `T = ${dynamics.temperature}`].join(', ');
   }

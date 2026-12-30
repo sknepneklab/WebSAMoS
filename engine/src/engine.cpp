@@ -65,6 +65,8 @@ void Engine::create(const std::string& json)
   m_simulation.reset();  m_integrators.reset();  m_potential.reset();  m_aligner.reset();  m_nlist.reset();  m_constraints.reset();
   m_message.clear();
   m_moving = -1;
+  m_vicsek = false;
+  m_stride = 0.0;
   m_elapsed = 0.0;
   this->reset_clock();
 }
@@ -81,7 +83,8 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
   IntegratorManagerPtr integrators;
   std::vector<ConstraintPtr> surfaces;
   int dimensions = 2, moving = -1;
-  bool inertia = false;
+  bool inertia = false, vicsek = false;
+  double stride = 0.0;
   Registry& make = registry();
   const double old_dt = m_system->get_integrator_step();
   try
@@ -130,6 +133,11 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
         if (!integrators) integrators = std::make_shared<IntegratorManager>(m_system, constraints, potential, aligner, nlist);
         integrators->add(name, params);
         inertia = inertia || name == "langevin" || name == "fire";
+        if (name == "vicsek")
+        {
+          vicsek = true;
+          stride = std::fabs(lexical_cast<double>(params.at("v0")))*dt;
+        }
       }
       else throw std::runtime_error("Unknown object \"" + object + "\".");
     }
@@ -146,6 +154,16 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
   m_dt = dt;  m_dimensions = dimensions;  m_inertia = inertia;  m_moving = moving;
   m_simulation = std::make_shared<Simulation>(m_system, m_integrators, m_constraints, m_potential, m_aligner, m_nlist);
   m_simulation->set_time_step(step);
+  // Vicsek particles follow their velocity. When the model is new to them, they set off along their directors.
+  if (vicsek)
+    for (int i = 0; i < this->moving(); i++)
+    {
+      Particle& p = m_system->get_particle(i);
+      if (m_vicsek && length(p.vx, p.vy, p.vz) > 0.0) continue;
+      p.vx = stride/dt*p.nx;  p.vy = stride/dt*p.ny;  p.vz = stride/dt*p.nz;
+    }
+  m_vicsek = vicsek;
+  m_stride = stride;
   for (int i = 0; i < m_system->size(); i++) m_constraints->enforce(m_system->get_particle(i));
   // Computing forces also draws the reversals of nematic particles, once for each time step, starting from step 0.
   // They belong to the run, so forces are computed for the step before.
@@ -153,6 +171,17 @@ void Engine::setup(const std::vector<Call>& calls, double dt)
   m_system->set_step(-1);
   this->update();
   m_system->set_step(now);
+  if (m_vicsek) this->point_along_velocities();
+}
+
+void Engine::point_along_velocities()
+{
+  for (int i = 0; i < this->moving(); i++)
+  {
+    Particle& p = m_system->get_particle(i);
+    const double v = length(p.vx, p.vy, p.vz);
+    if (v > 0.0) { p.nx = p.vx/v;  p.ny = p.vy/v;  p.nz = p.vz/v; }
+  }
 }
 
 void Engine::update()
@@ -175,6 +204,7 @@ int Engine::run(int n)
   {
     m_simulation->run(n - 1, false);              // Simulation::run(k) makes k + 1 steps
     this->update();                               // so that forces and energies belong to the positions
+    if (m_vicsek) this->point_along_velocities();
     m_elapsed = n*m_dt;
     if (this->sound(reason))
     {
@@ -215,7 +245,7 @@ bool Engine::sound(std::string& reason) const
     }
     if (lost) break;
   }
-  if (lost || shift*m_dt/m_elapsed > radius)
+  if (lost || shift*m_dt/m_elapsed > radius + 1.0001*m_stride)          // without forces a Vicsek particle can go as far as it likes
   {
     reason = "The time step is too long: particles moved too far in one step.";
     return false;

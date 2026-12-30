@@ -8,7 +8,10 @@ import { pythonScript } from '../docs/js/pysamos.js';
 import { SPACES } from '../docs/js/scene.js';
 import { advance, simulate } from './common.mjs';
 
-const folder = process.argv[2], STEPS = 400;
+const folder = process.argv[2];
+// Rounding errors grow fast where the directions of neighbours nearly cancel, which happens often with much noise. On the saddle
+// Vicsek particles that were put back on the rim are asked in the next step if they are beyond it, and there the last digit decides.
+const STEPS = { 'example-bands': 100, 'gyroid-vicsek': 100, 'saddle-vicsek': 1 }, stepsOf = (name) => STEPS[name] ?? 400;
 const thin = (space) => (['bulk', 'slab'].includes(space) ? 0.2 : 0.5);
 const cases = {};
 for (const [space] of SPACES) {
@@ -45,6 +48,10 @@ Object.assign(cases, {
   'disc-lj': { system: { space: 'disc', particles: 300, packing: 0.4, fraction: 0.5, sizeRatio: 1.3 }, forces: { pair: 'lj', coulomb: 1, opposite: true }, activity: { force: 1, force2: 0 }, dynamics: { dt: 0.0002, temperature: 0.2 } },
   'disc-nvt': { system: { space: 'disc', particles: 300, packing: 0.4 }, forces: { pair: 'wca' }, activity: { force: 1 }, dynamics: { integrator: 'nvt', dt: 0.002, temperature: 0.5, gamma: 1 } },
   'disc-fire': { system: { space: 'disc', particles: 300, packing: 0.95, spread: 0.2 }, dynamics: { integrator: 'fire', dt: 0.02 } },
+  ...Object.fromEntries(SPACES.filter(([space]) => !['bulk', 'slab', 'disc'].includes(space)).map(([space]) => [`${space}-vicsek`, { system: { space, particles: 400, packing: 0.4 }, forces: { pair: 'none' }, alignment: { range: 2 }, dynamics: { integrator: 'vicsek', dt: 1, speed: 0.4, noise: 0.2 } }])),
+  'vicsek-body': { system: { particles: 400, packing: 0.7, fraction: 0.4, sizeRatio: 1.4 }, forces: { pair: 'soft', k: 5 }, alignment: { range: 1.6 }, dynamics: { integrator: 'vicsek', dt: 0.02, speed: 1, noise: 1, mobility: 1.5 } },
+  'vicsek-disc': { system: { space: 'disc', particles: 300, packing: 0.4 }, forces: { pair: 'lj' }, alignment: { range: 1.5 }, dynamics: { integrator: 'vicsek', dt: 0.001, speed: 2, noise: 3 } },
+  'vicsek-chains': { system: { particles: 300, packing: 0.3 }, chains: { length: 5 }, forces: { pair: 'soft', k: 10 }, alignment: { range: 1.5 }, dynamics: { integrator: 'vicsek', dt: 0.002, speed: 1, noise: 1 } },
   'crystal': { system: { space: 'bulk', particles: 256, packing: 0.4, start: 'lattice', directors: 'aligned' }, forces: { pair: 'wca' }, activity: { force: 10 }, dynamics: { dt: 0.0002, temperature: 0.1 } },
 });
 for (const example of EXAMPLES) cases[`example-${example.id}`] = example.scene;
@@ -55,7 +62,7 @@ for (const [name, parts] of Object.entries(cases)) {
   if (words.length && !words.some((w) => name.includes(w))) continue;
   const s = simulate(parts), { engine, scene, plan } = s;
   writeFileSync(`${folder}/${name}.json`, engine.configuration('{}'));
-  writeFileSync(`${folder}/${name}.py`, pythonScript({ scene, calls: s.calls(), status: engine.status(), periodic: plan.periodic, file: `${name}.json`, steps: STEPS, every: STEPS }));
-  advance(s, STEPS);
+  writeFileSync(`${folder}/${name}.py`, pythonScript({ scene, calls: s.calls(), status: engine.status(), periodic: plan.periodic, file: `${name}.json`, steps: stepsOf(name), every: stepsOf(name) }));
+  advance(s, stepsOf(name));
   writeFileSync(`${folder}/${name}-page.json`, engine.configuration('{}'));
 }

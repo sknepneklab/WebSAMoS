@@ -42,6 +42,7 @@
 #include "aligner.hpp"
 #include "pair_polar_aligner.hpp"
 #include "pair_nematic_aligner.hpp"
+#include "pair_vicsek_aligner.hpp"
 #include "external_ajpolar_aligner.hpp"
 #include "external_ajnematic_aligner.hpp"
 #include "external_tangent_aligner.hpp"
@@ -52,6 +53,7 @@
 #include "integrator_brownian_sphere.hpp"
 #include "integrator_fire.hpp"
 #include "integrator_langevin.hpp"
+#include "integrator_vicsek.hpp"
 
 #include "population.hpp"
 

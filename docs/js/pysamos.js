@@ -66,6 +66,7 @@ export function pythonScript({ scene, calls, status, periodic, file, steps, ever
       ...find('external_align').map((c) => `aligner.add_external(${written(c.name, c.params)})`), '');
   lines.push(`integrators = samos.IntegratorManager(sys, constraints, ${objects})`, `integrators.set_dt(${dynamics.dt})`);
   if (find('integrator').some((c) => c.name === 'brownian_align')) lines.push('# In SAMoS nu is twice the rotational diffusion constant.');
+  if (find('integrator').some((c) => c.name === 'vicsek')) lines.push('# These particles go along their velocity. SAMoS does not use or change their directors.');
   lines.push(...find('integrator').map((c) => `integrators.add(${written(c.name, c.params)})`), '',
     `simulation = samos.Simulation(sys, integrators, constraints, ${objects})`,
     '# Snapshots for ParaView. With type=\'json\' they can be read by samos.System again.',

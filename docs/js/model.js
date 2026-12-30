@@ -4,7 +4,7 @@
 
 import { Random } from './random.js';
 import { SURFACES, gradient, pointOn, project, unitSurface } from './surfaces.js';
-import { canTurn, hasChains, hasRods, hasTwoTypes, isActive, isFlat, isSurface, minimises } from './scene.js';
+import { canTurn, hasChains, hasRods, hasTwoTypes, isActive, isFlat, isSurface, isVicsek, minimises } from './scene.js';
 
 const TOUCH = 2 ** (1 / 6);                 // the distance where the Lennard-Jones force is zero, in units of sigma
 const PAD = 0.5;                            // how much further the neighbour list reaches than the forces
@@ -26,7 +26,7 @@ export function reach(scene) {
   const range = { none: 0, soft: largest * (1 + system.spread), wca: TOUCH * largest, lj: forces.cutoff * largest }[forces.pair];
   const line = hasRods(scene) ? (scene.rods.length - 1) * largest : 0;                 // two rods that touch with their ends
   // Rounded up a little, so that the last digit cannot make it shorter than the cutoff of the force
-  return ceil(1000 * max(line + CONTACT * largest * (1 + system.spread), line + range, alignment.pair === 'none' ? 0 : alignment.range) + 1) / 1000;
+  return ceil(1000 * max(line + CONTACT * largest * (1 + system.spread), line + range, alignment.pair !== 'none' || isVicsek(scene) ? alignment.range : 0) + 1) / 1000;
 }
 
 /** Radii and types of all particles, chain by chain */
@@ -130,7 +130,8 @@ export function problem(scene, { box, periodic, N }) {
   const range = reach(scene);
   if (periodic && min(...box) <= 2 * range)
     return `The box is too small: its shortest side is ${min(...box).toFixed(1)}, and the forces reach ${range.toFixed(1)}. Use more particles or a lower packing fraction.`;
-  if (hasRods(scene) && scene.dynamics.integrator !== 'brownian') return 'Rods need Brownian dynamics. In SAMoS, NVT gives inertia to their motion but not to how they turn, and FIRE does not bring them to rest.';
+  if (hasRods(scene) && scene.dynamics.integrator !== 'brownian') return 'Rods need Brownian dynamics. In SAMoS, NVT gives inertia to their motion but not to how they turn, FIRE does not bring them to rest, and the Vicsek model does not know them.';
+  if (isVicsek(scene) && !isSurface(scene)) return 'In SAMoS the Vicsek model is for particles in the plane or on a surface: in three dimensions it has no noise. Choose Brownian dynamics with polar alignment there.';
   if (scene.system.space === 'disc' && scene.forces.pair === 'none') return 'The wall of the round box is made of particles, so the particles in it have to repel each other. Choose a force between particles.';
   if (scene.forces.coulomb > 0 && N > 5000) return 'With charges every particle feels all others. Use at most 5000 particles.';
   return '';
@@ -303,7 +304,7 @@ const contact = (scene, a, b) => {
 };
 
 /** Neighbour list and constraint, which are always needed. If there is a wall, only the others move. */
-const frame = (scene, constraint) => [call('nlist', '', { rcut: reach(scene), pad: PAD }), call('constraint', ...constraint), ...(wallType(scene) ? [call('group', 'mobile', { not_type: wallType(scene) })] : [])];
+const frame = (scene, constraint, pad = PAD) => [call('nlist', '', { rcut: reach(scene), pad }), call('constraint', ...constraint), ...(wallType(scene) ? [call('group', 'mobile', { not_type: wallType(scene) })] : [])];
 const movers = (scene, calls) => (wallType(scene) ? calls.map((c) => (c.object === 'integrator' ? { ...c, params: { group: 'mobile', ...c.params } } : c)) : calls);
 
 /** Calls that push overlapping particles apart before the start */
@@ -323,7 +324,9 @@ export function relaxation(scene, constraint) {
 export function modelCalls(scene, constraint, shift = 0) {
   const { system, chains, forces, activity, alignment, dynamics } = scene, two = hasTwoTypes(scene), turn = canTurn(scene), rods = hasRods(scene);
   const seed = (k) => system.seed + 1 + k + 10 * shift;
-  const size = (a, b) => contact(scene, a, b), wall = wallType(scene), calls = frame(scene, constraint);
+  const size = (a, b) => contact(scene, a, b), wall = wallType(scene), vicsek = isVicsek(scene);
+  // Vicsek particles can go so far in one step that the list is made again after each of them. Then a short one is faster.
+  const calls = frame(scene, constraint, vicsek && dynamics.speed * dynamics.dt > PAD / 2 ? 0.1 : PAD);
 
   if (forces.pair === 'soft') calls.push(rods ? call('pair', 'rod', { k: forces.k }) : call('pair', 'soft', { k: forces.k, use_particle_radii: true }));
   if (forces.pair === 'wca' || forces.pair === 'lj') {
@@ -353,7 +356,8 @@ export function modelCalls(scene, constraint, shift = 0) {
     const pushes = [activity.force, ...(two ? [activity.force2] : []), ...(wall ? [0] : [])];
     if (pushes.some((alpha) => alpha !== pushes[0])) pushes.forEach((alpha, i) => calls.push(call('external_params', 'self_propulsion', { type: i + 1, alpha })));
   }
-  if (turn) {
+  if (vicsek) calls.push(call('pair_align', 'vicsek', { rcut: alignment.range }));
+  else if (turn) {
     if (alignment.pair !== 'none') {
       calls.push(call('pair_align', alignment.pair, { J: alignment.J, rcut: alignment.range }));
       for (const [a, b] of withWall(scene)) calls.push(call('pair_align_params', alignment.pair, { type_1: a, type_2: b, J: 0, rcut: alignment.range }));
@@ -365,7 +369,8 @@ export function modelCalls(scene, constraint, shift = 0) {
   const { mobility, temperature, gamma, dt } = dynamics;
   // In SAMoS the angle spreads as nu t, and the usual definition is 2 Dr t.
   const rotation = call('integrator', 'brownian_align', { seed: seed(1), nu: 2 * activity.Dr, mur: rods ? turning(scene) : 1 });
-  if (minimises(scene)) calls.push(call('integrator', 'fire', { dt_max: +(10 * dt).toPrecision(12), f_tolerance: 1e-12, e_tolerance: 1e-15 }));     // FIRE of SAMoS slows particles down only until it reaches these
+  if (vicsek) calls.push(call('integrator', 'vicsek', { seed: seed(0), v0: dynamics.speed, eta: dynamics.noise, mu: mobility }));
+  else if (minimises(scene)) calls.push(call('integrator', 'fire', { dt_max: +(10 * dt).toPrecision(12), f_tolerance: 1e-12, e_tolerance: 1e-15 }));     // FIRE of SAMoS slows particles down only until it reaches these
   else if (dynamics.integrator === 'nvt') {
     calls.push(call('integrator', 'langevin', { seed: seed(0), gamma, method: 'baoab', temperature_control: 'constant', min_val: temperature, max_val: temperature }));
     if (turn) calls.push(rotation);
@@ -395,8 +400,11 @@ export function suggestedStep(scene) {
   const epsilon = max(['wca', 'lj'].includes(forces.pair) ? forces.epsilon : 0, charged ? max(1, forces.coulomb) : 0);
   const soft = forces.pair === 'soft' ? forces.k : 0, bond = bonded ? chains.stiffness : 0, bending = bonded ? chains.bending : 0;
   const push = isActive(scene) ? max(abs(activity.force), hasTwoTypes(scene) ? abs(activity.force2) : 0) : 0;
-  const limits = [integrator === 'fire' ? 0.02 : 0.01], limit = (top, bottom) => { if (bottom > 0) limits.push(top / bottom); };
-  if (integrator === 'brownian') {
+  const vicsek = isVicsek(scene), forced = forces.pair !== 'none' || charged || bonded || forces.gravity !== 0;
+  // The Vicsek model is made of steps of length 1. They only have to be shorter if there are forces.
+  const limits = [vicsek ? (forced ? 0.1 : 1) : integrator === 'fire' ? 0.02 : 0.01], limit = (top, bottom) => { if (bottom > 0) limits.push(top / bottom); };
+  if (vicsek) limit(!forced ? alignment.range / 2 : hard ? 0.01 : 0.1, dynamics.speed);
+  if (integrator === 'brownian' || vicsek) {
     limit(0.1, mobility * soft);
     limit(0.2, mobility * bond);
     limit(0.03, mobility * bending);
@@ -404,8 +412,8 @@ export function suggestedStep(scene) {
     if (hard) limit(0.0005, mobility * epsilon);
     // The stiffness of hard particles grows with the force between them, and a chain pushes its head with all it has.
     if (hard) limit(0.02, mobility * push * (bonded && chains.tangent ? chains.length : 1));
-    if (hard) limit(bonded ? 0.00015 : 0.0003, mobility * temperature);
-    else limit(0.002, mobility * temperature);
+    if (hard && !vicsek) limit(bonded ? 0.00015 : 0.0003, mobility * temperature);
+    else if (!vicsek) limit(0.002, mobility * temperature);
     if (fene) limit(0.0001, mobility * max(epsilon, chains.stiffness / 30));
   } else {
     const f = integrator === 'fire' ? 0.2 : 1;           // FIRE makes its steps up to ten times longer
@@ -419,7 +427,7 @@ export function suggestedStep(scene) {
       if (hard || bonded) limit(fene ? 0.004 : 0.02, push / max(0.1, gamma));           // fast particles must not run into each other
     }
   }
-  if (canTurn(scene)) {
+  if (canTurn(scene) && !vicsek) {
     if (hasRods(scene)) {                                  // the ends of a rod also move because it turns: how far under a force, and through noise
       const arm = (rods.length - 1) / 2, give = mobility + turning(scene) * arm ** 2, shake = activity.Dr * arm ** 2, crowd = max(1, rods.length / 4);      // a long rod is squeezed by many others at once
       limit(0.2, give * soft);

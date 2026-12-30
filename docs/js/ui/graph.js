@@ -135,6 +135,7 @@ class Plot {
 
   empty(ink, text) {
     this.tip.hidden = true;
+    this.canvas.setAttribute('aria-label', this.label);
     ink.fillStyle = this.colour.faint;
     ink.textAlign = 'center';
     ink.textBaseline = 'middle';

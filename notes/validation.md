@@ -4,7 +4,7 @@
 
 ## The engine (`engine/tests`)
 
-Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, distances between rods against a slow search and against the energy in SAMoS, clusters, a wall that must not move or be counted, and errors that must not destroy the state. 3641 checks, run natively and as WebAssembly.
+Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, distances between rods against a slow search and against the energy in SAMoS, clusters, a wall that must not move or be counted, single steps of the Vicsek model and its noise, and errors that must not destroy the state. 3663 checks, run natively and as WebAssembly.
 
 ## Physics (`tests/physics.mjs`)
 
@@ -19,11 +19,19 @@ Results that are known exactly:
 - height under gravity, alignment of two particles, alignment with the own velocity
 - rods in thermal equilibrium: the same mean energy as in an independent Monte Carlo simulation, which fails if the rotation has the wrong noise. The difference shrinks with the time step: 2.3 % at 0.00125, 0.8 % at 0.0005, 0.6 % at 0.00025, with errors of 0.2 to 0.4 %
 - statistics of chains, pair distribution of a dilute gas
+- the Vicsek model: the same mean order as in a separate program that shares no code with SAMoS, for five strengths of the noise. The means differ by less than 0.001 for *η* = 0.1, 0.3 and 0.7, and by 0.006 and 0.02 near the limit of order, where the order varies slowly
 - particles stay on every surface
 
 ## Examples (`tests/examples.mjs`)
 
 Presses every button in every guide, and checks what the guides say, for instance that particles that turn rarely form clusters and those that turn often do not, that a swarm on a sphere leaves the poles empty, or that the charges on a sphere have 12 more fives than sevens.
+
+The Vicsek examples were set up from measurements over several seeds:
+
+- Order goes from 0.98 (*η* = 0.05) to 0.03 (0.7). At *η* = 0.3 it depends on the density: 0.14 for a packing fraction of 0.1, and 0.80 for 0.8.
+- Bands (*η* = 0.4) formed for 8 of 8 seeds, after 350 to 1600 steps. The densest strip has about three times the mean density. The slope in front of a band is 1.3 times steeper than the one behind it.
+- On the torus the rotation is 0.97 for 6 of 6 seeds, and the points cover 29 % of the surface. With soft repulsion they cover 68 %.
+- The bands that Ginelli and others found **along** the axis for nematic alignment did not appear in boxes of this size (up to 4000 particles), and the guide says so.
 
 Active jamming is compared with Henkes, Fily and Marchetti (2011), with their numbers: 1000 particles in a round box, *v*₀ = 0.025 radii per *τ*, *µk* = 10, *σ* = 0.1.
 
@@ -34,7 +42,10 @@ Active jamming is compared with Henkes, Fily and Marchetti (2011), with their nu
 
 ## Against pysamos (`tests/export_cases.mjs`, `tests/compare_with_pysamos.py`)
 
-68 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better.
+87 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better, with these exceptions:
+
+- **Travelling bands** and the Vicsek model on the **gyroid** are compared for 100 steps. Rounding errors grow by a constant factor per step there, because the directions of neighbours often nearly cancel. The difference is 1e-14 after one step, 2e-8 after 100 (bands), and of the size of the box after 300.
+- The Vicsek model on the **saddle** is compared for one step. Later, particles at the rim take different paths, for the reason given in [how it works](how-it-works.md#the-vicsek-model). The page's engine does the same against itself if the start is changed by one rounding error. After 400 steps the statistics agree (16 seeds each): distance from the middle 12.71 ± 0.05 and 12.70 ± 0.06, circling 0.781 ± 0.010 and 0.787 ± 0.007.
 
 ## By hand
 

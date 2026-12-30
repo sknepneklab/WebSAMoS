@@ -31,6 +31,18 @@ Lengths are in diameters of a particle of type 1. The size of the box or surface
 - FENE bonds together with WCA need a time step of about 0.0001.
 - `Simulation.run(n)` makes n + 1 steps. The exported scripts allow for that.
 
+## The Vicsek model
+
+This is `integrator_vicsek` with `pair_vicsek_aligner` of SAMoS. In each step a particle takes the direction of the sum of all velocities within the range, its own included. SAMoS multiplies it by *v*₀, adds *μ* **F** if there are forces, turns the result by an angle drawn evenly from ±π*η*√Δ*t*, and moves the particle.
+
+- With Δ*t* = 1 and no forces this is the model of 1995. Its noise is the whole width of the interval, 2π times the *η* of SAMoS. One detail differs: in the paper particles move in their old direction and then turn, in SAMoS they turn first. Near the limit of order this makes the order weaker (0.30 instead of 0.47 in one of the tests).
+- The heading is the velocity. SAMoS neither uses nor changes the directors of these particles. The page sets them to the direction of the velocity after each block of steps, so that colours, arrows and order show the heading.
+- Particles without a velocity would never move. Those that are new to the model start with *v*₀ along their director.
+- In three dimensions the integrator has no noise, because SAMoS turns velocities around the normal of a surface. The page therefore offers it in the plane and on surfaces only. It is left out for rods.
+- With forces the time step must be short. Particles then look at their neighbours very often, and *η* has to be larger for the same effect.
+- The examples *Turning little by little* and *Traffic both ways* do not use this integrator. They are Brownian particles with polar or nematic torques between neighbours, without any forces.
+- On the saddle, a particle that was put back on the rim is asked in the next step, before it moves, if it is beyond the rim. There the last digit decides if its velocity is reflected. Both answers are fine for the physics, but two computers that round differently get different paths.
+
 ## Rods
 
 A rod is a disc of radius *a* moved along a line in the direction **n**. SAMoS calls the length *l* of this line `length`; the page gives the length with both round ends, *l* + 2*a*, in units of the width. Two rods act on each other where their lines are closest, so forces also turn them (`rod` for soft repulsion, `ljrod` for WCA and Lennard-Jones). The packing fraction counts the area π*a*² + 2*al* for each rod.

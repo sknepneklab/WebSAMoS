@@ -1,6 +1,6 @@
 // Builds the page around the App: top bar, tabs, status bar and what lies over the picture.
 
-import { EXAMPLES } from '../examples/index.js';
+import { EXAMPLE_GROUPS } from '../examples/index.js';
 import { App } from './app.js';
 import { controls, live } from './ui/controls.js';
 import { $, format, h } from './ui/dom.js';
@@ -37,7 +37,7 @@ function topBar(app) {
     $(id).replaceChildren(h('span', { class: 'button__icon', html: icon(name, 18) }), h('span', { class: 'button__label' }, label));
     $(id).onclick = onclick;
   };
-  $('exampleSelect').append(...EXAMPLES.map((e) => h('option', { value: e.id }, e.label)));
+  $('exampleSelect').append(...EXAMPLE_GROUPS.map(([label, list]) => h('optgroup', { label }, ...list.map((e) => h('option', { value: e.id }, e.label)))));
   $('exampleSelect').onchange = async (event) => {
     await app.openExample(event.target.value);
     app.sidebar.open('guide');

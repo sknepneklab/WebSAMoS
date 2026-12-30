@@ -1,6 +1,6 @@
 // The colour bar on the picture, and the same bar in an exported picture.
 
-import { hasTwoTypes, isActive } from '../scene.js';
+import { hasTwoTypes, isActive, isVicsek } from '../scene.js';
 import { axesColour, shownQuantity, unpack, usesAxesColours } from '../view/colour.js';
 import { $, format, h } from './dom.js';
 
@@ -100,8 +100,8 @@ export function drawLegends(ink, app, canvas, ratio) {
     });
   }
   const { system, activity, dynamics } = app.scene, s = app.frame.status;
-  const line = [`SAMoS Explorer · ${s.particles} particles · φ = ${system.packing}`, ...(isActive(app.scene) ? [`F = ${activity.force}`, `Dᵣ = ${activity.Dr}`] : []),
-    ...(dynamics.integrator !== 'fire' ? [`T = ${dynamics.temperature}`] : []), `t = ${s.time.toFixed(1)}`].join(' · ');
+  const line = [`SAMoS Explorer · ${s.particles} particles · φ = ${system.packing}`, ...(isActive(app.scene) ? [`F = ${activity.force}`, `Dᵣ = ${activity.Dr}`] : isVicsek(app.scene) ? [`v₀ = ${dynamics.speed}`, `η = ${dynamics.noise}`] : []),
+    ...(['brownian', 'nvt'].includes(dynamics.integrator) ? [`T = ${dynamics.temperature}`] : []), `t = ${s.time.toFixed(1)}`].join(' · ');
   ink.font = `11px ${font}`;
   ink.textAlign = 'left';
   const w = ink.measureText(line).width;

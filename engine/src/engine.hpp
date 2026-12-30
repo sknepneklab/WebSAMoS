@@ -112,12 +112,16 @@ private:
   long m_steps = 0;
   int m_dimensions = 2;
   bool m_inertia = false;
+  bool m_vicsek = false;             //!< Particles go where their velocity points, and their director only shows it
+  double m_stride = 0.0;             //!< How far a Vicsek particle goes in one step by itself
   std::vector<double> m_before;      //!< Unwrapped positions before the last run
   double m_elapsed = 0.0;            //!< Time that the last run took
   std::string m_message;
 
   State save() const;
   void restore(const State&);
+  //! In the Vicsek model of SAMoS the velocity is the direction and the director is not used. Let it show the velocity.
+  void point_along_velocities();
   std::vector<double> unwrapped_exact() const;
   bool sound(std::string& reason) const;
   std::vector<double> mean_velocities() const;

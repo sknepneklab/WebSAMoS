@@ -3,7 +3,7 @@
 import { EXAMPLES } from '../../examples/index.js';
 import { suggestedStep, turning } from '../model.js';
 import { REFERENCES } from '../references.js';
-import { SPACES, canTurn, hasChains, hasRods, hasTwoTypes, isActive, isFlat, isSurface, minimises, touching } from '../scene.js';
+import { SPACES, canTurn, hasChains, hasRods, hasTwoTypes, isActive, isFlat, isSurface, isVicsek, minimises, touching } from '../scene.js';
 import { SURFACES } from '../surfaces.js';
 import { QUANTITIES, shownQuantity, usesAxesColours } from '../view/colour.js';
 import { controls, live, metrics } from './controls.js';
@@ -27,7 +27,7 @@ export function panels(app) {
     panel.append(...[
       section('Space',
         select('system', 'space', 'Particles move', SPACES.map(([key, label]) => [key, SURFACES[key] ? `On a surface: ${label.toLowerCase()}` : label])),
-        s.space === 'plane' && place('aspect', 'Width / height', { min: 0.25, max: 4, step: 0.05 }),
+        s.space === 'plane' && place('aspect', 'Width / height', { min: 0.2, max: 6, step: 0.05 }),
         s.space === 'slab' && place('thickness', 'Distance of the walls / box side', { min: 0.05, max: 2, step: 0.05 }),
         ...(surface?.shape ?? []).map(({ key, label, hint, ...range }) => place(key, label, { ...range, hint })),
         h('p', { class: 'help-text' }, live(app, () => (app.viewer.fixed ? `${size()}. The size follows from the number of particles and the packing fraction.` : '')))),
@@ -46,8 +46,8 @@ export function panels(app) {
           select('chains', 'bond', 'Bonds', [['harmonic', 'Harmonic springs'], ['fene', 'FENE']]),
           slider('chains', 'stiffness', 'Stiffness of the bonds <i>k</i>', { min: 1, max: 1000, step: 1 }),
           slider('chains', 'bending', 'Bending stiffness <i>κ</i>', { min: 0, max: 100, step: 0.5 }),
-          canTurn(app.scene) && checkbox('chains', 'tangent', 'Directions follow the chain'),
-          canTurn(app.scene) && app.scene.chains.tangent && slider('chains', 'tau', 'In a time of <i>τ</i>', { min: 0.01, max: 10, step: 0.01, hint: 'A chain whose particles push along it moves like a snake.' }),
+          canTurn(app.scene) && !isVicsek(app.scene) && checkbox('chains', 'tangent', 'Directions follow the chain'),
+          canTurn(app.scene) && !isVicsek(app.scene) && app.scene.chains.tangent && slider('chains', 'tau', 'In a time of <i>τ</i>', { min: 0.01, max: 10, step: 0.01, hint: 'A chain whose particles push along it moves like a snake.' }),
           app.scene.chains.bond === 'fene' && help('FENE bonds break if they get longer than 1.5, and then the run stops. They need repulsion between the particles.'),
         ]),
       s.space === 'plane' && !hasChains(app.scene) && section('Rods',
@@ -84,6 +84,20 @@ export function panels(app) {
         : 'With inertia, SAMoS cannot turn the directions of particles that move in three dimensions. Activity and alignment are therefore left out. Choose Brownian dynamics on the Dynamics tab to have them.')));
       return;
     }
+    if (isVicsek(app.scene)) {
+      const { dt } = app.scene.dynamics, forced = f.pair !== 'none' || f.coulomb > 0 || f.gravity !== 0 || hasChains(app.scene);
+      panel.append(section('The Vicsek model',
+        help('In every step each particle takes the mean direction of all particles within its range, itself included, and makes a random error.'),
+        slider('alignment', 'range', 'Range <i>r</i><sub>0</sub>', { min: 1, max: 3, step: 0.05, hint: 'In units of the diameter.' }),
+        slider('dynamics', 'noise', 'Noise <i>η</i>', { min: 0, max: +Math.max(1, 1 / Math.sqrt(dt)).toPrecision(2), step: dt > 0.5 ? 0.01 : 0.1, hint: 'The error is an angle drawn evenly from −<i>πη</i>√Δ<i>t</i> to <i>πη</i>√Δ<i>t</i>.' }),
+        slider('dynamics', 'speed', `Speed ${v0}`, { min: 0, max: 3, step: 0.01 }),
+        status(() => {
+          const { dynamics: d, alignment: a } = app.scene, most = 180 * d.noise * Math.sqrt(d.dt), near = (app.viewer.N / app.viewer.fixed.area) * Math.PI * a.range ** 2;
+          return `The error is up to ±${format(Math.min(180, most))}°${most >= 180 ? ', so directions are random' : ''}. In one step a particle goes ${format(d.speed * d.dt)} diameters. If all were spread evenly, ${format(near)} would be within its range.`;
+        }),
+        forced && help(`The forces between particles add <i>μ</i><b>F</b> to the velocity. In the model of 1995 there are none.`)));
+      return;
+    }
     panel.append(section('Self-propulsion',
       slider('activity', 'force', two ? 'Force of type 1' : 'Force <i>F</i>', { min: 0, max: 50, step: 0.1, hint: 'Every particle pushes itself along its own direction <b>n</b>.' }),
       two && slider('activity', 'force2', 'Force of type 2', { min: 0, max: 50, step: 0.1 }),
@@ -115,22 +129,24 @@ export function panels(app) {
 
   // -------------------------------------------------------------- Dynamics
   function dynamics(panel) {
-    const { dynamics: d } = app.scene, equations = {
+    const { dynamics: d } = app.scene, vicsek = isVicsek(app.scene), others = [['nvt', 'NVT (velocity Verlet)'], ['fire', 'FIRE minimiser'], ...(isSurface(app.scene) ? [['vicsek', 'Vicsek model']] : [])], equations = {
       brownian: 'd<b>r</b>/d<i>t</i> = <i>μ</i> <b>F</b> + √(2<i>μT</i>) <b>ξ</b>',
       nvt: 'd<b>v</b>/d<i>t</i> = <b>F</b> − <i>γ</i> <b>v</b> + √(2<i>γT</i>) <b>ξ</b>',
+      vicsek: '<i>θ</i> ← direction of Σ<sub>near</sub> <b>v</b><sub>j</sub>, turned at random',
     };
     const about = {
       brownian: 'Without inertia: a particle moves as fast as the force pulls it. This is right for colloids and cells in a liquid.',
       nvt: 'With inertia, for a mass of 1: velocity Verlet steps with a Langevin thermostat between them (the BAOAB scheme of SAMoS). For <i>γ</i> = 0 only velocity Verlet is left, and the energy is conserved.',
       fire: 'Slides downhill to a minimum of the energy, and faster as long as it goes down. The time has no meaning here.',
+      vicsek: 'A rule for each step instead of an equation of motion. Every particle takes the mean direction of its neighbours, makes a random error, and moves on with the speed <i>v</i><sub>0</sub>. Range, noise and speed are on the tab Forces and activity.',
     };
     panel.append(section('Motion',
-      select('dynamics', 'integrator', 'Integrator', [['brownian', 'Brownian dynamics'], ...(hasRods(app.scene) ? [] : [['nvt', 'NVT (velocity Verlet)'], ['fire', 'FIRE minimiser']])]),
+      select('dynamics', 'integrator', 'Integrator', [['brownian', 'Brownian dynamics'], ...(hasRods(app.scene) ? [] : others)]),
       equations[d.integrator] && h('p', { class: 'equation', html: equations[d.integrator] }),
       help(about[d.integrator]),
       hasRods(app.scene) && help('Under a torque, a rod of length <i>l</i> turns with the mobility 12 <i>μ</i>/<i>l</i>², as if every part of it had the same friction. The other integrators are left out for rods: in SAMoS, NVT gives inertia to their motion but not to how they turn, and FIRE does not bring them to rest.'),
-      d.integrator === 'brownian' && slider('dynamics', 'mobility', 'Mobility <i>μ</i>', { min: 0.01, max: 10, step: 0.01 }),
-      d.integrator !== 'fire' && slider('dynamics', 'temperature', 'Temperature <i>T</i>', { min: 0, max: 5, step: 0.01, hint: 'In units of energy.' }),
+      ['brownian', 'vicsek'].includes(d.integrator) && slider('dynamics', 'mobility', 'Mobility <i>μ</i>', { min: 0.01, max: 10, step: 0.01 }),
+      ['brownian', 'nvt'].includes(d.integrator) && slider('dynamics', 'temperature', 'Temperature <i>T</i>', { min: 0, max: 5, step: 0.01, hint: 'In units of energy.' }),
       d.integrator === 'nvt' && slider('dynamics', 'gamma', 'Friction <i>γ</i>', { min: 0, max: 20, step: 0.1 }),
       d.integrator === 'fire' && status(() => {
         const s = app.frame.status;
@@ -138,7 +154,8 @@ export function panels(app) {
       })),
     section('Time',
       slider('dynamics', 'stepsPerFrame', 'Steps per frame', { min: 1, max: 200, step: 1, hint: 'How fast the simulation runs on screen.' }),
-      slider('dynamics', 'dt', 'Time step Δ<i>t</i>', { min: 0.0001, max: 0.02, step: 0.0001, hint: 'Has to be shorter for stronger forces and more noise. The run stops if it is too long.' }),
+      slider('dynamics', 'dt', 'Time step Δ<i>t</i>', vicsek ? { min: 0.001, max: 1, step: 0.001, hint: 'Part of the model: it says how often particles look at their neighbours. In the model of 1995 it is 1. With forces it has to be shorter.' }
+        : { min: 0.0001, max: 0.02, step: 0.0001, hint: 'Has to be shorter for stronger forces and more noise. The run stops if it is too long.' }),
       rows(button('Suggest a time step', () => {
         const dt = suggestedStep(app.scene);
         if (dt === app.scene.dynamics.dt) app.notice(`${dt} is a good choice for these settings.`);
@@ -302,6 +319,9 @@ export function panels(app) {
       rich('p', 'd<i>θ</i>/d<i>t</i> = torques + √(2<i>D</i><sub>r</sub>) <i>ξ</i>', { class: 'equation' }),
       rich('p', `The angle <i>θ</i> of <b>n</b> diffuses with the constant ${Dr}. Torques can align it with the neighbours or with the velocity of the particle itself. <b>Polar</b> alignment makes directions equal: <i>J</i> sin(<i>θ</i><sub>j</sub> − <i>θ</i><sub>i</sub>). <b>Nematic</b> alignment makes axes equal: <i>J</i> sin 2(<i>θ</i><sub>j</sub> − <i>θ</i><sub>i</sub>).`),
       rich('p', 'With <b>nematic</b> self-propulsion a particle moves back and forth along its axis. It reverses at random, on average after a time <i>τ</i>.'),
+      h('h3', {}, 'The Vicsek model'),
+      rich('p', '<i>θ</i><sub>i</sub> ← direction of Σ<sub><i>r</i><sub>ij</sub> ≤ <i>r</i><sub>0</sub></sub> <b>v</b><sub>j</sub> + <i>πη</i>√Δ<i>t</i> · <i>u</i>', { class: 'equation' }),
+      rich('p', `This is another kind of motion, also on the Dynamics tab. There are steps and no forces that turn particles: in each step a particle takes the mean direction of all within the range <i>r</i><sub>0</sub>, itself included, with an error, where <i>u</i> is drawn evenly from −1 to 1. Then it moves on with the speed ${v0}. For Δ<i>t</i> = 1 this is the model of 1995, whose noise was measured as 2<i>πη</i>.`),
       h('h3', {}, 'Rods'),
       rich('p', 'A rod is a disc that has been moved along a line in the direction <b>n</b>. Two rods push each other where these lines are closest. If this is not in the middle of a rod, the force also turns it. A rod of length <i>l</i> turns with the mobility 12 <i>μ</i>/<i>l</i>², as if every part of it had the same friction.'),
       h('h3', {}, 'Curved surfaces'),

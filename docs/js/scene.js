@@ -29,7 +29,8 @@ export function defaultScene() {
     // force: strength of self-propulsion of type 1 and 2. tau: mean time between reversals if the activity is nematic.
     activity: { force: 1, force2: 0, kind: 'polar', tau: 1, Dr: 0.1 },
     alignment: { pair: 'none', J: 1, range: 1.2, self: 'none', tau: 1, normalise: true },
-    dynamics: { integrator: 'brownian', dt: 0.01, mobility: 1, temperature: 0, gamma: 1, stepsPerFrame: 10 },
+    // speed and noise belong to the Vicsek model: v0, and the width η of the noise.
+    dynamics: { integrator: 'brownian', dt: 0.01, mobility: 1, temperature: 0, gamma: 1, speed: 1, noise: 0.2, stepsPerFrame: 10 },
     view: {
       colour: 'type', map: 'viridis', caps: true, directors: false, velocities: false, arrows: 1, opacity: 1, opacity2: 1, others: 1, size: 1, bonds: true,
       surface: 0.35, grid: true, box: true, fog: 0.3, perspective: true, spin: false, copies: false,
@@ -42,7 +43,7 @@ export function defaultScene() {
 // Limits of every number. The controls use them, and so does the check of a loaded file.
 export const LIMITS = {
   system: {
-    particles: [2, 20000], packing: [0.001, 2], seed: [0, 1000000], fraction: [0, 1], sizeRatio: [0.3, 3], spread: [0, 0.4],
+    particles: [2, 20000], packing: [0.001, 3], seed: [0, 1000000], fraction: [0, 1], sizeRatio: [0.3, 3], spread: [0, 0.4],
     aspect: [0.1, 10], thickness: [0.02, 5], axisY: [0.2, 5], axisZ: [0.2, 5], tube: [0.05, 0.95], bend: [0.05, 2.5], waist: [0, 0.9], waists: [1, 10],
     length: [0.5, 50], height: [0, 2], width: [0.02, 0.2], neck: [1.01, 5],
   },
@@ -51,7 +52,7 @@ export const LIMITS = {
   forces: { k: [0, 10000], epsilon: [0, 1000], cutoff: [1.13, 5], coulomb: [0, 1000], gravity: [-100, 100] },
   activity: { force: [-1000, 1000], force2: [-1000, 1000], tau: [0.001, 100000], Dr: [0, 1000] },
   alignment: { J: [-1000, 1000], range: [0.5, 5], tau: [0.001, 100000] },
-  dynamics: { dt: [0.000001, 1], mobility: [0.0001, 1000], temperature: [0, 1000], gamma: [0, 1000], stepsPerFrame: [1, 1000] },
+  dynamics: { dt: [0.000001, 1], mobility: [0.0001, 1000], temperature: [0, 1000], gamma: [0, 1000], speed: [0.0001, 100], noise: [0, 1000], stepsPerFrame: [1, 1000] },
   view: { opacity: [0, 1], opacity2: [0, 1], others: [0, 1], arrows: [0.05, 20], size: [0.1, 2], surface: [0, 1], fog: [0, 1], memory: [2, 1000], cutLow: [0, 1], cutHigh: [0, 1] },
 };
 const WHOLE = { system: ['particles', 'seed', 'waists'], chains: ['length'], dynamics: ['stepsPerFrame'], view: ['memory'] };
@@ -67,7 +68,7 @@ const CHOICES = {
   forces: { pair: ['none', 'soft', 'wca', 'lj'] },
   activity: { kind: ['polar', 'nematic'] },
   alignment: { pair: ['none', 'polar', 'nematic'], self: ['none', 'polar', 'nematic'] },
-  dynamics: { integrator: ['brownian', 'nvt', 'fire'] },
+  dynamics: { integrator: ['brownian', 'nvt', 'fire', 'vicsek'] },
   view: {
     colour: ['plain', 'type', 'direction', 'axis', 'speed', 'force', 'neighbours', 'order', 'nematic', 'hexatic', 'cluster', 'chain', 'height'],
     map: ['viridis', 'blues'], trails: ['none', 'chosen', 'all'], labels: ['none', 'chosen', 'all'],
@@ -118,13 +119,17 @@ export const hasChains = ({ chains }) => chains.length > 1;
 /** SAMoS has rods in the plane. Chains and particles elsewhere are made of round particles. */
 export const hasRods = ({ system, chains, rods }) => system.space === 'plane' && chains.length === 1 && rods.length > 1;
 export const minimises = ({ dynamics }) => dynamics.integrator === 'fire';
+/** In the Vicsek model particles take the mean direction of their neighbours in every step. They have a speed and no force of self-propulsion. */
+export const isVicsek = ({ dynamics }) => dynamics.integrator === 'vicsek';
 /** Can the particles turn? In three dimensions SAMoS turns them only together with Brownian motion. */
 export const canTurn = (scene) => !minimises(scene) && (isSurface(scene) || scene.dynamics.integrator === 'brownian');
 /** Particles closer than this many mean diameters belong to one cluster: they push each other, or attract each other strongly. */
 export const touching = ({ forces }) => ({ soft: 1, wca: 1.12, lj: 1.3 })[forces.pair] ?? 1.15;
 /** The speed of a particle that is alone. 0 if particles do not push themselves. */
 export const freeSpeed = (scene) => {
+  if (isVicsek(scene)) return scene.dynamics.speed;
   const { activity, dynamics } = scene, force = Math.max(Math.abs(activity.force), hasTwoTypes(scene) ? Math.abs(activity.force2) : 0);
   return isActive(scene) ? force * (dynamics.integrator === 'nvt' ? 1 / Math.max(1e-9, dynamics.gamma) : dynamics.mobility) : 0;
 };
-export const isActive = (scene) => canTurn(scene) && (scene.activity.force !== 0 || (hasTwoTypes(scene) && scene.activity.force2 !== 0));
+/** Do particles push themselves with a force? */
+export const isActive = (scene) => canTurn(scene) && !isVicsek(scene) && (scene.activity.force !== 0 || (hasTwoTypes(scene) && scene.activity.force2 !== 0));

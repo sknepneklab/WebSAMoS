@@ -9,6 +9,30 @@ import { SPACES } from '../docs/js/scene.js';
 import { SURFACES } from '../docs/js/surfaces.js';
 
 const alone = { forces: { pair: 'none' } };                      // particles that do not feel each other
+/**
+ * The Vicsek model without any code of SAMoS, for units of the range: mean order in `steps` steps after `settle` of them.
+ * The paper of 1995 moves particles with their old direction and then turns them (late = false). SAMoS moves them with the new one.
+ */
+function vicsek({ N, L, v, eta, settle, steps, late, random }) {
+  const x = new Float64Array(N).map(() => L * random()), y = x.map(() => L * random()), a = x.map(() => 2 * Math.PI * random()), n = Math.floor(L), order = [];
+  const at = (u) => Math.min(n - 1, Math.floor((u / L) * n)), wrap = (d) => d - L * Math.round(d / L);
+  for (let t = 0; t < settle + steps; t++) {
+    const cells = Array.from({ length: n * n }, () => []), next = new Float64Array(N);
+    for (let i = 0; i < N; i++) cells[at(x[i]) * n + at(y[i])].push(i);
+    for (let i = 0; i < N; i++) {
+      let p = 0, q = 0;
+      for (let k = -1; k <= 1; k++) for (let l = -1; l <= 1; l++) for (const j of cells[((at(x[i]) + k + n) % n) * n + ((at(y[i]) + l + n) % n)])
+        if (wrap(x[j] - x[i]) ** 2 + wrap(y[j] - y[i]) ** 2 <= 1) { p += Math.cos(a[j]); q += Math.sin(a[j]); }
+      next[i] = Math.atan2(q, p) + eta * (random() - 0.5);              // the noise of the paper: evenly from an interval of the width eta
+    }
+    const way = late ? next : a.slice();
+    for (let i = 0; i < N; i++) { x[i] = (x[i] + v * Math.cos(way[i]) + L) % L; y[i] = (y[i] + v * Math.sin(way[i]) + L) % L; }
+    a.set(next);
+    if (t >= settle) order.push(Math.hypot(mean(a.map(Math.cos)), mean(a.map(Math.sin))));
+  }
+  return mean(order);
+}
+
 const { exp, sqrt, cos, sin, atan, tan, PI, hypot, abs } = Math;
 
 /** Mean square displacement of a particle with speed v that forgets its direction at the given rate, in d dimensions */
@@ -27,6 +51,17 @@ function displacements(name, parts, theory, memory) {
 
 const N = 6000;
 const tests = {
+  'vicsek model against a program without SAMoS'() {
+    const random = new Random(5), N = 400, L = 14;                    // a density of about 2 for each square of the range
+    for (const eta of [0.1, 0.3, 0.4, 0.5, 0.7]) {
+      const other = (late) => vicsek({ N, L, v: 0.5, eta: 2 * PI * eta, settle: 300, steps: 6000, late, random: () => random.next() }), same = other(true), paper = other(false);
+      const s = simulate({ ...alone, system: { particles: N, packing: (N * PI) / 4 / (2 * L) ** 2 }, alignment: { range: 2 }, dynamics: { integrator: 'vicsek', dt: 1, speed: 1, noise: eta } }), order = [];
+      advance(s, 300);
+      for (let i = 0; i < 6000; i++) { advance(s, 2); order.push(s.engine.status().polar); }
+      close(`mean order for η = ${eta}`, mean(order), same, [0.4, 0.5].includes(eta) ? 0.04 : 0.01);
+      console.log(`           (${paper.toFixed(3)} if particles move with their old direction, as in the paper of 1995)`);
+    }
+  },
   'free polar particles in the plane'() {
     displacements('active', { ...alone, system: { particles: N, packing: 0.3 }, activity: { force: 2, Dr: 0.5 }, dynamics: { dt: 0.005, temperature: 0.1, mobility: 1.5 } },
       persistent(3, 0.5, 0.15, 2), (t) => exp(-0.5 * t));

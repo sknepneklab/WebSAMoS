@@ -50,6 +50,7 @@ void register_pair_aligners(PairAlignerMap& map)
 {
   map["polar"] = factory<PairPolarAlignPtr>();
   map["nematic"] = factory<PairNematicAlignPtr>();
+  map["vicsek"] = factory<PairVicsekAlignPtr>();
 }
 
 void register_external_aligners(ExternalAlignerMap& map)
@@ -66,6 +67,7 @@ void register_integrators(IntegratorMap& map)
   map["brownian_sphere"] = factory<IntegratorBrownianSpherePtr>();
   map["langevin"] = factory<IntegratorLangevinPtr>();
   map["fire"] = factory<IntegratorFIREPtr>();
+  map["vicsek"] = factory<IntegratorVicsekPtr>();
 }
 
 void register_populations(PopulationMap&) { }
