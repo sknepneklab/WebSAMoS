@@ -8,7 +8,7 @@ export default {
     forces: { pair: 'none' },
     alignment: { range: 2 },
     dynamics: { integrator: 'vicsek', dt: 1, speed: 1, noise: 0.4, stepsPerFrame: 2 },
-    view: { colour: 'direction', caps: false, opacity: 0.6, graph: 'polar' },
+    view: { colour: 'direction', shape: 'arrows', caps: false, graph: 'polar' },
   },
   guide: {
     intro: 'The Vicsek model close to the noise at which order is lost. The flock does not become a little less ordered everywhere. It splits into dense bands that march through a thin crowd without any order.',
@@ -24,7 +24,7 @@ export default {
       {
         title: 'Things to try',
         tries: [noise('Less noise', 0.2), noise('Bands', 0.4), noise('Too much noise', 0.6),
-          { label: 'Only the density', set: { 'view.colour': 'plain', 'view.opacity': 0.3 } }, { label: 'Directions', set: { 'view.colour': 'direction', 'view.opacity': 0.6 } },
+          { label: 'Only the density', set: { 'view.shape': 'balls', 'view.colour': 'plain', 'view.opacity': 0.3 } }, { label: 'Directions', set: { 'view.shape': 'arrows', 'view.colour': 'direction', 'view.opacity': 1 } },
           { label: 'A small system', set: { 'system.particles': 500, 'system.aspect': 1 } }, { label: 'A large one', set: { 'system.particles': 4000, 'system.aspect': 5 } }],
         list: ['With less noise more particles go along, also between the dense parts. The contrast gets weaker, and the order higher.', 'With too much noise the particles are spread evenly.', 'In a small box there is no room for a thin crowd between two fronts, so there is no band.'],
       },

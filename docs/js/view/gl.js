@@ -156,6 +156,16 @@ void main() {
   put(distant(shade(v_colour.rgb * 0.92, v_side * s + v_front * up), v.z), 1.0, v_colour.a);
 }`;
 
+// How far a place is from the edge of a flat arrow that begins at 0 and goes along x. It is negative inside.
+const ARROW_EDGE = `
+float arrowEdge(vec2 place, float l, float head) {
+  float tip = min(head * 1.5, 0.7 * l), y = abs(place.y), x = place.x, start = l - tip;
+  float shaft = max(y - 0.24 * head, max(-x, x - start - 0.2 * tip));
+  vec2 slope = normalize(vec2(0.62 * head, tip));
+  return min(shaft, max(start - x, dot(vec2(x - start, y - 0.62 * head), slope)));
+}
+`;
+
 // A flat arrow that faces the viewer, with a rim in the colour of the background
 const ARROW_VERTEX = `${VIEW}
 in vec2 corner; in vec3 a, b; uniform float lift, head;
@@ -170,15 +180,34 @@ void main() {
   v_at = p + along * x + side * v_place.y;
   gl_Position = project(v_at);
 }`;
-const ARROW_FRAGMENT = `${LIGHT}
-in vec2 v_place; flat in float v_length; in vec3 v_at; uniform vec3 ink; uniform float head;
+const ARROW_FRAGMENT = `${LIGHT}${ARROW_EDGE}in vec2 v_place; flat in float v_length; in vec3 v_at; uniform vec3 ink; uniform float head;
 void main() {
-  float tip = min(head * 1.5, 0.7 * v_length), y = abs(v_place.y), x = v_place.x, start = v_length - tip;
-  float shaft = max(y - 0.24 * head, max(-x, x - start - 0.2 * tip));
-  vec2 slope = normalize(vec2(0.62 * head, tip));
-  float point = max(start - x, dot(vec2(x - start, y - 0.62 * head), slope));
-  float d = min(shaft, point), w = max(1e-6, length(fwidth(v_place)) * 0.7);
+  float d = arrowEdge(v_place, v_length, head), w = max(1e-6, length(fwidth(v_place)) * 0.7);
   put(distant(mix(paper, ink, clamp(0.5 - d / w, 0.0, 1.0)), v_at.z), clamp(0.5 - (d - 0.16 * head) / w, 0.0, 1.0), 1.0);
+}`;
+
+// A particle in the form of such an arrow, with its middle at the place of the particle. ball.w: size of the head;
+// half_: half the length. Particles that go both ways are bars without a head.
+const DART_VERTEX = `${VIEW}
+in vec2 corner; in vec4 ball; in vec4 colour; in vec3 way; in float half_; uniform float lift;
+out vec2 v_place; flat out vec2 v_form; flat out vec4 v_colour; out vec3 v_at;
+void main() {
+  vec3 c = toView(ball.xyz), along = axes * way, front = towards(c); c += lift * front;
+  float l = length(along), head = ball.w;
+  if (l < 1e-6 || nearness(c + half_ * along) < 0.02 || nearness(c - half_ * along) < 0.02) { gl_Position = NOWHERE; return; }
+  along /= l;
+  vec3 side = cross(along, front); float m = length(side); side = m < 1e-6 ? vec3(1.0, 0.0, 0.0) : side / m;
+  vec2 at = corner * vec2(half_ + 0.5 * head, 1.4 * head);
+  v_place = at + vec2(half_, 0.0); v_form = vec2(2.0 * half_, head); v_colour = colour;
+  v_at = c + at.x * along + at.y * side;
+  gl_Position = project(v_at);
+}`;
+const DART_FRAGMENT = `${LIGHT}${ARROW_EDGE}
+in vec2 v_place; flat in vec2 v_form; flat in vec4 v_colour; in vec3 v_at; uniform int mark;
+void main() {
+  float l = v_form.x, head = v_form.y, w = max(1e-6, length(fwidth(v_place)) * 0.7);
+  float d = mark == 2 ? max(abs(v_place.y) - 0.3 * head, abs(v_place.x - 0.5 * l) - 0.5 * l) : arrowEdge(v_place, l, head);
+  put(distant(mix(paper, v_colour.rgb, clamp(0.5 - d / w, 0.0, 1.0)), v_at.z), clamp(0.5 - (d - 0.16 * head) / w, 0.0, 1.0), v_colour.a);
 }`;
 
 const SHEET_VERTEX = `${VIEW}
@@ -236,6 +265,7 @@ export class Painter {
     };
     this.balls = instanced(BALL_VERTEX, BALL_FRAGMENT, ['mark'], [['ball', 4], ['colour', 4, true], ['way', 3]]);
     this.capsules = instanced(CAPSULE_VERTEX, CAPSULE_FRAGMENT, ['mark'], [['ball', 4], ['colour', 4, true], ['way', 3], ['half_', 1]]);
+    this.darts = instanced(DART_VERTEX, DART_FRAGMENT, ['mark', 'lift'], [['ball', 4], ['colour', 4, true], ['way', 3], ['half_', 1]]);
     this.lines = instanced(LINE_VERTEX, LINE_FRAGMENT, ['width', 'lift'], [['a', 3], ['b', 3], ['colour', 4, true]]);
     this.rods = instanced(ROD_VERTEX, ROD_FRAGMENT, ['radius'], [['a', 3], ['b', 3], ['colour', 4, true]]);
     this.arrows = instanced(ARROW_VERTEX, ARROW_FRAGMENT, ['lift', 'head', 'ink'], [['a', 3], ['b', 3]]);
@@ -372,6 +402,14 @@ export class Painter {
     this.#use(this.capsules);
     this.gl.uniform1i(this.capsules.at.mark, mark);
     this.#instances(this.capsules, [ball.subarray(0, 4 * n), colour.subarray(0, n), way.subarray(0, 3 * n), half.subarray(0, n)], n, copies, clear);
+  }
+
+  /** Particles that are arrows. ball: also the size of the head; half: half the length; mark: 2 for bars without a head. */
+  drawDarts({ ball, colour, way, half, n }, { mark, lift, copies, clear = false }) {
+    this.#use(this.darts);
+    this.gl.uniform1i(this.darts.at.mark, mark);
+    this.gl.uniform1f(this.darts.at.lift, lift);
+    this.#instances(this.darts, [ball.subarray(0, 4 * n), colour.subarray(0, n), way.subarray(0, 3 * n), half.subarray(0, n)], n, copies, clear);
   }
 
   drawLines({ a, b, colour, n }, { width, lift = 0, copies }) {

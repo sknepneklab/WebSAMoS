@@ -3,7 +3,7 @@
 const paper = (label, side, width) => ({
   label, set: {
     'system.particles': 300, 'system.packing': +((300 * Math.PI) / 4 / (2 * side) ** 2).toPrecision(4), 'dynamics.speed': 0.06, 'dynamics.noise': +(width / (2 * Math.PI)).toPrecision(4),
-    'dynamics.stepsPerFrame': 1, 'view.directors': true,
+    'dynamics.stepsPerFrame': 1,
   },
 });
 const noise = (label, value) => ({ label, set: { 'dynamics.noise': value } });
@@ -16,7 +16,7 @@ export default {
     forces: { pair: 'none' },
     alignment: { range: 2 },
     dynamics: { integrator: 'vicsek', dt: 1, speed: 0.3, noise: 0.2, stepsPerFrame: 1 },
-    view: { colour: 'direction', graph: 'polar' },
+    view: { colour: 'direction', shape: 'arrows', graph: 'polar' },
   },
   guide: {
     intro: 'The model from 1995 that started the field. The particles are points with one rule: go where your neighbours go on average, and make a small mistake. They have no leader and feel no forces, and still they all end up going the same way.',
@@ -25,7 +25,7 @@ export default {
         title: 'What to look for',
         body: [
           'At first every colour is there, which means every direction. Groups form within a few steps, meet, and take over the direction of the larger one. In the end one colour is left. Which one is a matter of chance.',
-          'Nothing pushes the particles apart, so they pass through each other. They are drawn as discs only to be seen. Their range is two diameters.',
+          'Nothing pushes the particles apart, so they pass through each other. Each one is only the point in the middle of its arrow. It sees its neighbours up to a distance of 2, and the box has sides of 63.',
         ],
         tries: [{ label: 'Start again', run: (app) => app.reset() }, { label: 'Another seed', run: (app) => app.change('system', 'seed', 1 + Math.floor(Math.random() * 1e6 - 1)) }],
       },
@@ -39,7 +39,7 @@ export default {
         title: 'The pictures of the paper',
         body: ['Figure 1 of the paper has 300 particles in three boxes. Here they are with the same density, noise and speed:'],
         tries: [paper('Few, little noise', 25, 0.1), paper('Many, much noise', 7, 2), paper('Many, little noise', 5, 0.1),
-          { label: 'As at the start', set: { 'system.particles': 2000, 'system.packing': 0.4, 'dynamics.speed': 0.3, 'dynamics.noise': 0.2, 'dynamics.stepsPerFrame': 1, 'view.directors': false } }],
+          { label: 'As at the start', set: { 'system.particles': 2000, 'system.packing': 0.4, 'dynamics.speed': 0.3, 'dynamics.noise': 0.2, 'dynamics.stepsPerFrame': 1 } }],
         list: ['<b>Few, little noise:</b> groups form, and each goes its own way. The paper stops there. After some 1000 steps they have all met, and go the same way.', '<b>Many, much noise:</b> directions keep changing, but neighbours have something in common. The polar order settles at about 0.8.', '<b>Many, little noise:</b> soon all go the same way.', 'One detail differs: in the paper particles make their step in the old direction and then turn. SAMoS turns them first. Near the limit this makes the order weaker; elsewhere it hardly matters.'],
       },
     ],

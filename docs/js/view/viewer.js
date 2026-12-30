@@ -3,7 +3,7 @@
 // WebGL draws everything that has a place in space. A 2D canvas above it holds labels, the selection and whatever the
 // current tool wants to show.
 
-import { freeSpeed } from '../scene.js';
+import { freeSpeed, isVicsek } from '../scene.js';
 import { SURFACES } from '../surfaces.js';
 import { Camera, VIEWS } from './camera.js';
 import { ColourScale, axesColour, chainColour, pack, shownQuantity, unpack, usesAxesColours } from './colour.js';
@@ -12,6 +12,8 @@ import { Trails } from './trails.js';
 
 const COPY_FADE = 0.62;            // how far periodic copies fade into the background
 const MOST_LABELS = 1500;
+// Particles drawn as arrows: length and size of the head in diameters if there is room, and the least length on the screen in pixels
+const DART = { length: 1.4, head: 0.42, least: 9 };
 const TURN = 2 * Math.PI, DEGREES = 360 / TURN;
 const HERE = [{ x: 0, y: 0, fade: 0 }];
 
@@ -29,6 +31,8 @@ export class Viewer {
     this.pieces = { opaque: {}, clear: {}, bonds: {}, bonds2: {}, directors: {}, velocities: {}, trails: {} };       // instances for the painter
     this.shown = new Int32Array(0);
     this.numShown = 0;
+    this.darts = false;                                // are particles drawn as arrows?
+    this.grown = 1;                                    // how much larger they are drawn than they are
     this.pointer = null;
     this.fresh = false;
     this.stale = true;                                 // colours have to be found again
@@ -137,6 +141,8 @@ export class Viewer {
     const before = this.fixed;
     this.fixed = fixed;
     this.N = fixed.radii.length;
+    // Arrows are not longer than the mean distance between particles, unless they stand for rods.
+    this.dart = Math.min(1, fixed.lines ? 1 : (fixed.area ? Math.sqrt(fixed.area / this.N) : Math.cbrt(fixed.volume / this.N)) / DART.length);
     this.trails.clear();
     this.scale.reset();
     this.painter.setSheet(fixed.mesh);
@@ -263,8 +269,8 @@ export class Viewer {
       part.ball[4 * m] = p[3 * i];
       part.ball[4 * m + 1] = p[3 * i + 1];
       part.ball[4 * m + 2] = p[3 * i + 2];
-      part.ball[4 * m + 3] = fixed.radii[i] * view.size;
-      part.half[m] = this.#half(i);
+      part.ball[4 * m + 3] = this.darts ? 2 * DART.head * fixed.radii[i] * this.grown : this.#radius(i);
+      part.half[m] = this.#half(i) + (this.darts ? this.#radius(i) : 0);
       part.colour[m] = ((this.colours[i] & 0xffffff) | (alpha << 24)) >>> 0;
       if (n) for (let c = 0; c < 3; c++) part.way[3 * m + c] = n[3 * i + c];
     };
@@ -288,14 +294,20 @@ export class Viewer {
     }
   }
 
-  /** Half the length of the line in the middle of a rod, as it is drawn. 0 for round particles. */
-  #half(i) { return this.fixed.lines ? 0.5 * this.fixed.lines[i] * this.app.scene.view.size : 0; }
+  /** What is drawn lies within this distance from a point, or from a line in the middle of a rod or an arrow. */
+  #radius(i) { return this.fixed.radii[i] * this.grown * (this.darts ? 1.5 * DART.head : 1); }
+
+  /** Half the length of that line. 0 for balls. */
+  #half(i) {
+    const { fixed, grown } = this, line = fixed.lines ? 0.5 * fixed.lines[i] * grown : 0;
+    return this.darts ? line + DART.length * fixed.radii[i] * grown - this.#radius(i) : line;
+  }
 
   /** From the middle of a particle to the front end of that line, on the screen */
   #ahead(i, s) {
-    const { fixed, camera: { axes: a }, frame: { directors: n } } = this;
-    if (!fixed.lines || !n) return [0, 0];
-    const l = this.#half(i) * s, [x, y, z] = [n[3 * i], n[3 * i + 1], n[3 * i + 2]];
+    const { camera: { axes: a }, frame: { directors: n } } = this, l = this.#half(i) * s;
+    if (!l || !n) return [0, 0];
+    const [x, y, z] = [n[3 * i], n[3 * i + 1], n[3 * i + 2]];
     return [l * (a[0] * x + a[1] * y + a[2] * z), -l * (a[3] * x + a[4] * y + a[5] * z)];
   }
 
@@ -393,13 +405,16 @@ export class Viewer {
     }
     const { scene } = this.app, { view } = scene, { fixed } = this;
     if (this.stale) this.#findColours();
+    // In a large system arrows are drawn large enough to be seen.
+    this.darts = view.shape === 'arrows' && !!this.frame.directors;
+    this.grown = view.size * (this.darts ? Math.max(this.dart, DART.least / (DART.length * camera.scale)) : 1);
     this.#watch();
     this.#sortParticles();
     const copies = this.#copies(), away = Math.hypot(...camera.target);
     painter.begin({ camera, paper: this.theme.paperParts, fog: [0.85 * view.fog, this.radius], reach: this.radius * (copies.length > 1 ? 3.2 : 1) + away + 3 });
 
-    const mark = view.caps && this.frame.directors ? (scene.activity.kind === 'nematic' ? 2 : 1) : 0, { opaque, clear } = this.pieces;
-    const draw = (part, how) => (fixed.lines ? painter.drawCapsules(part, how) : painter.drawBalls(part, how));
+    const mark = (view.caps || this.darts) && this.frame.directors ? (scene.activity.kind === 'nematic' && !isVicsek(scene) ? 2 : 1) : 0, { opaque, clear } = this.pieces;
+    const draw = (part, how) => (this.darts ? painter.drawDarts(part, { ...how, lift: fixed.largest * this.grown }) : fixed.lines ? painter.drawCapsules(part, how) : painter.drawBalls(part, how));
     if (opaque.n) draw(opaque, { mark, copies });
     if (this.pieces.wall && view.box) {
       this.pieces.wall.colour.fill(this.theme.wall);
@@ -410,10 +425,10 @@ export class Viewer {
     if (view.bonds && fixed.bonds.length) this.#bonds();
     if (bonds.n) painter.drawRods(bonds, { radius, copies });
     if (view.directors || view.velocities) {
-      const slant = fixed.lines ? Math.max(0.1, Math.abs(camera.axes[8])) : 1, above = (1.1 * view.size * fixed.largest) / slant;       // seen at an angle, there is more rod below its surface
+      const slant = fixed.lines ? Math.max(0.1, Math.abs(camera.axes[8])) : 1, above = (1.1 * this.grown * fixed.largest) / slant;       // seen at an angle, there is more rod below its surface
       if (view.directors) painter.drawArrows(this.#arrows('directors'), { head: view.velocities ? 0.38 : 0.42, lift: above, ink: this.theme.inkParts, copies });
       // The velocities lie on top and are much slimmer, so that both heads can be seen where they point the same way.
-      if (view.velocities) painter.drawArrows(this.#arrows('velocities'), { head: view.directors ? 0.2 : 0.42, lift: above + 0.05, ink: this.theme.velocity, copies });
+      if (view.velocities) painter.drawArrows(this.#arrows('velocities'), { head: view.directors || this.darts ? 0.2 : 0.42, lift: above + 0.05, ink: this.theme.velocity, copies });
     }
     if (view.box && (fixed.periodic || fixed.space === 'slab')) painter.drawLines(this.#boxLines(), { width: 1.4 * this.ratio, copies: HERE });
     if (this.trails.count > 1) {
@@ -465,7 +480,7 @@ export class Viewer {
     const { ink, camera, positions: p, fixed } = this, { view } = this.app.scene, { selection, labelled, followed } = this.app;
     const place = (i) => {
       const [x, y, near, s] = camera.toScreen(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
-      return s > 0 && this.alphas[i] ? { x, y, near, r: fixed.radii[i] * view.size * s, ahead: this.#ahead(i, s) } : null;
+      return s > 0 && this.alphas[i] ? { x, y, near, r: this.#radius(i) * s, ahead: this.#ahead(i, s) } : null;
     };
     const ring = ({ x, y, ahead: [dx, dy] }, r) => {
       const turn = Math.atan2(dy, dx);
@@ -505,7 +520,7 @@ export class Viewer {
         ink.textAlign = inside ? 'center' : 'left';
         ink.strokeStyle = this.theme.paper(0.85);
         ink.fillStyle = this.theme.ink(1);
-        const x = inside ? at.x : at.x + at.r + 4;
+        const x = inside ? at.x : at.x + at.r + 4 + (this.darts ? Math.abs(at.ahead[0]) : 0);
         ink.strokeText(String(i), x, at.y);
         ink.fillText(String(i), x, at.y);
       }
@@ -521,10 +536,10 @@ export class Viewer {
     const { camera, positions: p, fixed } = this;
     if (this.frame) for (let m = 0; m < this.numShown; m++) {
       const i = this.shown[m], [x, y, near, s] = camera.toScreen(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
-      const r = Math.max(4, fixed.radii[i] * this.app.scene.view.size * s);
+      const r = Math.max(4, this.#radius(i) * s);
       if (!(s > 0 && near > best)) continue;
       let ex = sx - x, ey = sy - y;
-      if (fixed.lines) {                              // from the closest point of the line in the middle of the rod
+      if (fixed.lines || this.darts) {                // from the closest point of the line in the middle
         const [dx, dy] = this.#ahead(i, s), t = Math.max(-1, Math.min(1, (ex * dx + ey * dy) / Math.max(1e-9, dx * dx + dy * dy)));
         [ex, ey] = [ex - t * dx, ey - t * dy];
       }

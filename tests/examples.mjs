@@ -109,6 +109,23 @@ runTests({
   'buttons four': buttons(EXAMPLE_GROUPS[2][1]),
   'buttons five': buttons(EXAMPLE_GROUPS.slice(3).flatMap(([, list]) => list)),
 
+  'arrows or balls'() {
+    for (const { id } of EXAMPLES) {
+      const vicsek = EXAMPLE_GROUPS[1][1].some((e) => e.id === id), { shape } = scene(example(id)).view;
+      say(`${id} is drawn as`, shape, shape === (vicsek ? 'arrows' : 'balls'));
+    }
+    // A button that gives particles a size, or takes it away, changes what they look like.
+    for (const { id, guide } of EXAMPLE_GROUPS[1][1]) for (const { label, set = {} } of guide.sections.flatMap((s) => s.tries ?? [])) {
+      if (id === 'flock' || !Object.hasOwn(set, 'forces.pair')) continue;
+      const { shape } = press(scene(example(id)), set).view;
+      say(`${id}, "${label}"`, shape, set['view.shape'] === (set['forces.pair'] === 'none' ? 'arrows' : 'balls') && shape === set['view.shape']);
+    }
+    say('files from before there was a choice', scene({ dynamics: { integrator: 'vicsek' } }).view.shape, scene({ dynamics: { integrator: 'vicsek' } }).view.shape === 'balls');
+    let refused = false;
+    try { scene({ view: { shape: 'cubes' } }); } catch { refused = true; }
+    check('an unknown shape is refused', refused);
+  },
+
   'vicsek model'() {
     const { sections } = EXAMPLES.find((e) => e.id === 'vicsek').guide, noise = sections[1].tries, paper = sections[2].tries;
     const order = (set, steps, last = 40) => { const s = run('vicsek', steps, set), list = []; for (let i = 0; i < last; i++) { if (i) advance(s, 20); list.push(status(s).polar); } return mean(list); };

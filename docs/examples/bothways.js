@@ -7,7 +7,7 @@ export default {
     activity: { force: 1, Dr: 0.05 },
     alignment: { pair: 'nematic', J: 0.1, range: 2 },
     dynamics: { dt: 0.05, stepsPerFrame: 20 },
-    view: { colour: 'axis', caps: false, opacity: 0.6, graph: 'nematic' },
+    view: { colour: 'axis', shape: 'arrows', graph: 'nematic' },
   },
   guide: {
     intro: 'Points that move forwards, as in the Vicsek model, but align like rods: they agree on an axis and not on a direction. Two that meet head-on are content, and pass.',
@@ -28,7 +28,7 @@ export default {
           { label: 'Polar, nematic', set: { 'activity.kind': 'polar', 'activity.Dr': 0.05, 'alignment.pair': 'nematic', 'view.colour': 'axis', 'view.graph': 'nematic' } },
           { label: 'Nematic, nematic', set: { 'activity.kind': 'nematic', 'activity.tau': 1, 'activity.Dr': 0.01, 'alignment.pair': 'nematic', 'view.colour': 'axis', 'view.graph': 'nematic' } },
         ],
-        list: ['Particles of the last kind turn back at random, on average after a time of 1. They only drift, so everything takes much longer, and they need less noise to order.'],
+        list: ['Particles of the last kind turn back at random, on average after a time of 1. They have no front, so they are drawn as bars. They only drift, so everything takes much longer, and they need less noise to order.'],
       },
       {
         title: 'Things to try',

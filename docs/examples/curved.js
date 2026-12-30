@@ -8,7 +8,7 @@ export default {
     forces: { pair: 'none' },
     alignment: { range: 2 },
     dynamics: { integrator: 'vicsek', dt: 1, speed: 0.6, noise: 0.1, stepsPerFrame: 1 },
-    view: { colour: 'direction', surface: 0.6, graph: 'rotation' },
+    view: { colour: 'direction', shape: 'arrows', surface: 0.6, graph: 'rotation' },
   },
   guide: {
     intro: 'What does a curved surface add to the Vicsek model? To be honest, not much. The surface tells the flock where to go, and that is the end of the story.',
@@ -30,8 +30,8 @@ export default {
         title: 'What is missing',
         body: ['Give the particles a body. They push each other back to where the surface is empty, and only this contest between moving straight and needing room makes curved surfaces interesting:'],
         tries: [
-          { label: 'With a body', set: { 'forces.pair': 'soft', 'forces.k': 5, 'dynamics.dt': 0.02, 'dynamics.noise': 0.7, 'dynamics.stepsPerFrame': 50 } },
-          { label: 'As points', set: { 'forces.pair': 'none', 'dynamics.dt': 1, 'dynamics.noise': 0.1, 'dynamics.stepsPerFrame': 1 } },
+          { label: 'With a body', set: { 'forces.pair': 'soft', 'forces.k': 5, 'dynamics.dt': 0.02, 'dynamics.noise': 0.7, 'dynamics.stepsPerFrame': 50, 'view.shape': 'balls' } },
+          { label: 'As points', set: { 'forces.pair': 'none', 'dynamics.dt': 1, 'dynamics.noise': 0.1, 'dynamics.stepsPerFrame': 1, 'view.shape': 'arrows' } },
         ],
         list: ['The examples <b>Swarm on a sphere</b> and <b>Curved surfaces</b> show what comes out of it.'],
       },

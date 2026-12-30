@@ -32,7 +32,7 @@ export function defaultScene() {
     // speed and noise belong to the Vicsek model: v0, and the width η of the noise.
     dynamics: { integrator: 'brownian', dt: 0.01, mobility: 1, temperature: 0, gamma: 1, speed: 1, noise: 0.2, stepsPerFrame: 10 },
     view: {
-      colour: 'type', map: 'viridis', caps: true, directors: false, velocities: false, arrows: 1, opacity: 1, opacity2: 1, others: 1, size: 1, bonds: true,
+      colour: 'type', map: 'viridis', shape: 'balls', caps: true, directors: false, velocities: false, arrows: 1, opacity: 1, opacity2: 1, others: 1, size: 1, bonds: true,
       surface: 0.35, grid: true, box: true, fog: 0.3, perspective: true, spin: false, copies: false,
       trails: 'chosen', memory: 100, labels: 'chosen', show1: true, show2: true, slice: 'none', cutLow: 0, cutHigh: 1,
       graph: 'none', background: 'paper',
@@ -71,7 +71,7 @@ const CHOICES = {
   dynamics: { integrator: ['brownian', 'nvt', 'fire', 'vicsek'] },
   view: {
     colour: ['plain', 'type', 'direction', 'axis', 'speed', 'force', 'neighbours', 'order', 'nematic', 'hexatic', 'cluster', 'chain', 'height'],
-    map: ['viridis', 'blues'], trails: ['none', 'chosen', 'all'], labels: ['none', 'chosen', 'all'],
+    shape: ['balls', 'arrows'], map: ['viridis', 'blues'], trails: ['none', 'chosen', 'all'], labels: ['none', 'chosen', 'all'],
     slice: ['none', 'x', 'y', 'z'],
     graph: ['none', 'polar', 'nematic', 'rotation', 'cluster', 'msd', 'energy', 'temperature', 'force', 'pairs'],
     background: ['paper', 'white', 'black'],

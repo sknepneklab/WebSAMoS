@@ -66,7 +66,9 @@ A transparent surface has to be drawn from back to front, because what is drawn 
 
 ## Arrows
 
-Directors have arrows of a fixed length. An arrow one diameter long for a velocity stands for the speed of a particle that is alone, as in the paper, or for more if many particles are much faster. The Display tab says for how much, and the length can be changed.
+Particles can be drawn as arrows instead of balls. The examples around the Vicsek model start that way, because Vicsek's particles are points and have nothing but a place and a direction. Choosing the Vicsek model on the Dynamics tab does the same, and the Display tab has the choice. The arrow has its middle at the place of the particle. It is 1.4 diameters long, but not longer than the mean distance between particles, and never shorter than 9 pixels. Its length has no other meaning. Particles that move both ways are bars without a head.
+
+On balls, directors have arrows of a fixed length. An arrow one diameter long for a velocity stands for the speed of a particle that is alone, as in the paper, or for more if many particles are much faster. The Display tab says for how much, and the length can be changed.
 
 ## Measures
 

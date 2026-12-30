@@ -149,6 +149,7 @@ export class App {
       return;
     }
     if (key === 'space') this.#fitSpace(before);
+    if (key === 'integrator') this.#fitShape(before);
     if (key !== 'dt') this.#fitStep(before, KINDS.includes(key));
     const again = ['system', 'rods'].includes(group) || (group === 'chains' && ['length', 'bond'].includes(key)) || (group === 'forces' && key === 'pair');
     if (again) this.reset();
@@ -163,7 +164,7 @@ export class App {
   #changeView(key) {
     if (key === 'perspective') this.viewer.camera.perspective = this.scene.view.perspective && !isFlat(this.scene);
     this.show();
-    if (['colour', 'caps', 'directors', 'velocities', 'slice', 'trails', 'labels'].includes(key)) this.sidebar.renderPanel();
+    if (['colour', 'shape', 'caps', 'directors', 'velocities', 'slice', 'trails', 'labels'].includes(key)) this.sidebar.renderPanel();
     if (key === 'graph') this.emit('graph');
     this.emit('look');
   }
@@ -173,6 +174,14 @@ export class App {
     const { system } = this.scene, flat = isSurface(this.scene);
     if (flat !== isSurface(before)) system.packing = flat ? 0.5 : 0.2;
     if (!['plane', 'bulk'].includes(system.space)) system.start = 'random';
+  }
+
+  /** Vicsek particles are points with a direction and look like arrows. Particles that push each other have a size and look like balls. */
+  #fitShape(before) {
+    const { forces, view } = this.scene, vicsek = isVicsek(this.scene);
+    if (vicsek === isVicsek(before) || (!vicsek && forces.pair === 'none')) return;
+    view.shape = vicsek ? 'arrows' : 'balls';
+    this.#changeView('shape');
   }
 
   /** Make the time step shorter if the new settings need it. For another kind of forces it can also get longer. */
@@ -200,10 +209,10 @@ export class App {
 
   /** Tell the worker which values the picture needs. */
   async show() {
-    const { colour, caps, directors, velocities, graph } = this.scene.view;
+    const { colour, shape, caps, directors, velocities, graph } = this.scene.view;
     this.viewer.recolour();
     await this.engine.send('show', {
-      colour, directors: caps || directors, velocities, pairs: graph === 'pairs' || this.analysing === true, chosen: this.selection.size === 1 ? [...this.selection][0] : -1,
+      colour, directors: caps || directors || shape === 'arrows', velocities, pairs: graph === 'pairs' || this.analysing === true, chosen: this.selection.size === 1 ? [...this.selection][0] : -1,
     });
   }
 

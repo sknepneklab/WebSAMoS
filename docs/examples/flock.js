@@ -6,7 +6,7 @@ export default {
     forces: { pair: 'lj', epsilon: 1, cutoff: 2.5 },
     alignment: { range: 1.5 },
     dynamics: { integrator: 'vicsek', dt: 0.001, speed: 2, noise: 3, stepsPerFrame: 60 },
-    view: { colour: 'direction', graph: 'polar' },
+    view: { colour: 'direction', shape: 'arrows', graph: 'polar' },
   },
   guide: {
     intro: 'Birds in a flock do not get lost in an endless sky, but Vicsek’s particles do. Here they also attract each other when they are near, and repel each other when they are too near. That makes a flock with an edge.',
