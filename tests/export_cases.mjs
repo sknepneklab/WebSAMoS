@@ -9,9 +9,8 @@ import { SPACES } from '../docs/js/scene.js';
 import { advance, simulate } from './common.mjs';
 
 const folder = process.argv[2];
-// Rounding errors grow fast where the directions of neighbours nearly cancel, which happens often with much noise. On the saddle
-// Vicsek particles that were put back on the rim are asked in the next step if they are beyond it, and there the last digit decides.
-const STEPS = { 'example-bands': 100, 'gyroid-vicsek': 100, 'saddle-vicsek': 1 }, stepsOf = (name) => STEPS[name] ?? 400;
+// Rounding errors grow fast where the directions of neighbours nearly cancel, which happens often with much noise.
+const STEPS = { 'example-bands': 100, 'gyroid-vicsek': 100 }, stepsOf = (name) => STEPS[name] ?? 400;
 const thin = (space) => (['bulk', 'slab'].includes(space) ? 0.2 : 0.5);
 const cases = {};
 for (const [space] of SPACES) {

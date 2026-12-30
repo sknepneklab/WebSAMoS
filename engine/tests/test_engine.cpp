@@ -434,6 +434,43 @@ int main()
     close(then[1] - r[1], v0*n[1], 2e-6, "off along the director, y");
   });
 
+  test("A rounding error does not matter at the rim of the saddle", []
+  {
+    // A particle that was put back lies on the rim up to the last digit. That digit must not decide if it is reflected.
+    const double R = 10, rim = 8;
+    auto path = [&](double phi, double heading, double error)
+    {
+      const double x = rim*(1 + error)*std::cos(phi), y = rim*(1 + error)*std::sin(phi);
+      Engine e;
+      e.create(configuration(40, 40, 40, false, {{x, y, (x*x - y*y)/(2*R), std::cos(heading), std::sin(heading), 0}}));
+      e.setup(model("saddle", {{"R", "10"}, {"rim", "8"}}, {{"pair_align", "vicsek", {{"rcut", "1"}}}, {"integrator", "vicsek", {{"seed", "3"}, {"v0", "0.4"}, {"eta", "0.2"}, {"mu", "0"}}}}), 1.0);
+      std::vector<float> r, all;
+      int made = 0;
+      double farthest = 0;
+      for (int k = 0; k < 60; k++)
+      {
+        made += e.run(1);
+        e.unwrapped(r);
+        all.insert(all.end(), r.begin(), r.end());
+        farthest = std::max(farthest, double(std::hypot(r[0], r[1])));
+      }
+      check(made == 60 && farthest < rim*(1 + 1e-6), "60 steps inside the rim");
+      return all;
+    };
+    for (double phi : {0.3, 1.1, 2.9, 4.4})
+      for (double turn : {-1.0, 0.1, 1.2})
+      {
+        const std::vector<float> exact = path(phi, phi + turn, 0);
+        for (double error : {-1e-15, -3e-16, 3e-16, 1e-15})
+        {
+          const std::vector<float> other = path(phi, phi + turn, error);
+          double most = 0;
+          for (size_t i = 0; i < exact.size(); i++) most = std::max(most, std::fabs(double(exact[i]) - other[i]));
+          close(most, 0, 1e-5, "largest difference between two paths");
+        }
+      }
+  });
+
   test("Rotation around the centre and order on a sphere", []
   {
     std::vector<P> ring;

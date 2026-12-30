@@ -41,7 +41,6 @@ This is `integrator_vicsek` with `pair_vicsek_aligner` of SAMoS. In each step a 
 - In three dimensions the integrator has no noise, because SAMoS turns velocities around the normal of a surface. The page therefore offers it in the plane and on surfaces only. It is left out for rods.
 - With forces the time step must be short. Particles then look at their neighbours very often, and *η* has to be larger for the same effect.
 - The examples *Turning little by little* and *Traffic both ways* do not use this integrator. They are Brownian particles with polar or nematic torques between neighbours, without any forces.
-- On the saddle, a particle that was put back on the rim is asked in the next step, before it moves, if it is beyond the rim. There the last digit decides if its velocity is reflected. Both answers are fine for the physics, but two computers that round differently get different paths.
 
 ## Rods
 
@@ -60,6 +59,10 @@ The wall is a row of glued discs of diameter 1, as in Henkes, Fily and Marchetti
 - The wall counts in the energy and in the forces on the other particles, but not in averages, order, clusters or neighbours.
 - If a particle gets through the wall, the run stops and the page says so.
 - The model of the paper turns a particle in proportion to the angle between its director and its velocity. `ajpolar` in SAMoS uses the sine of this angle.
+
+## Transparent surfaces
+
+A transparent surface has to be drawn from back to front, because what is drawn later covers what is there already. `docs/js/view/order.js` sorts its triangles by their depth. The order changes only when the view turns, not when it moves or zooms.
 
 ## Arrows
 

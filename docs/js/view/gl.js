@@ -3,6 +3,8 @@
 // Particles are not made of triangles. Each one is a square that faces the viewer, and the fragment shader finds where
 // the ray through a pixel meets the ball. This also gives the right depth where balls overlap.
 
+import { backToFront, middles } from './order.js';
+
 // Shared by all vertex shaders. depth: how a distance becomes a depth; eye: distance of the eye, or 0 without perspective.
 const VIEW = `#version 300 es
 precision highp float;
@@ -285,8 +287,18 @@ export class Painter {
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     });
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sheet.triangles);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.triangles, gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.triangles, gl.DYNAMIC_DRAW);
     gl.bindVertexArray(null);
+    Object.assign(this.sheet, { mesh: mesh.triangles, middles: middles(mesh), sorted: new Uint32Array(mesh.triangles.length), seenFrom: null });
+  }
+
+  /** What is transparent has to be drawn from back to front. This is needed again only when the view has turned. */
+  #sortSheet() {
+    const { sheet, gl } = this, a = this.common.axes, back = [a[2], a[5], a[8]];
+    if (sheet.seenFrom?.every((x, i) => x === back[i])) return;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sheet.triangles);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, backToFront(sheet.mesh, sheet.middles, back, sheet.sorted));
+    sheet.seenFrom = back;
   }
 
   /** Clear the picture and set what is the same for all parts. reach: distance from the target within which everything lies. */
@@ -388,6 +400,7 @@ export class Painter {
     if (!this.sheet.count || opacity <= 0) return;
     const gl = this.gl, at = this.sheet.at, solid = opacity >= 0.99;
     this.#use(this.sheet);
+    if (!solid) this.#sortSheet();
     gl.uniform1f(at.scale, scale);
     gl.uniform3fv(at.tint, tint);
     gl.uniform3fv(at.line, line);

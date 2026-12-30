@@ -1,6 +1,6 @@
 # Corrections to SAMoS
 
-Found while testing the engine against theory. They are nine commits of 25 December 2026 on the branch `pysamos` of SAMoS, from 90d4340 to bac7162. Versions up to 1ad6f34 do not have them. WebSAMoS uses c70a381, which also has the corrections for rods below.
+Found while testing the engine against theory. They are nine commits of 25 December 2026 on the branch `pysamos` of SAMoS, from 90d4340 to bac7162. Versions up to 1ad6f34 do not have them. WebSAMoS uses 6be72d2, which also has the later corrections below.
 
 | Commit | What was wrong | Affects |
 |---|---|---|
@@ -25,6 +25,14 @@ Three later commits of the same day on `pysamos`.
 | 2bbec41 | If two rods are parallel, `rod` and `ljrod` looked for the closest points from the end of the first rod. If this end is past the end of a shorter second rod, the distance came out too long, and a force was missing | Parallel rods of different lengths |
 | 0fb0dea | `langevin` computes the potential a second time in each step, and torques of rods were then counted twice | Rods with `langevin` and `brownian_align` |
 | c70a381 | The comments in `ajnematic` gave other formulas than the code. The torque is (**n**·**v**)(**n** × **v**)/τ, and with `normalise` this is divided by \|**v**\| once | Comments only |
+
+## A correction found with the Vicsek model
+
+A commit of 30 December 2026 on `pysamos`.
+
+| Commit | What was wrong | Affects |
+|---|---|---|
+| 6be72d2 | `saddle` reflects particles beyond the rim and puts them back on it. There they are beyond the rim, or not, by a rounding error. `vicsek` applies the constraint before it moves a particle too, so the last digit decided if its velocity was reflected once more. Particles now count as beyond the rim only if they are further out than a rounding error | `vicsek` on the saddle: the same run gave other paths on another computer. Over 200 seeds the mean distance from the middle and the circling are the same as before. Slightly more particles lie on the rim: 4.8 % instead of 4.7 % for *η* = 0.2, and 2.6 % instead of 2.4 % for 0.4 |
 
 ## Not changed
 

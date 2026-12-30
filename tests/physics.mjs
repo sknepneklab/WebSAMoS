@@ -2,11 +2,12 @@
 //
 //   node tests/physics.mjs [words in the names of the tests to run]
 
-import { Engine, advance, check, close, dot, mean, rows, runTests, simulate } from './common.mjs';
+import { Engine, advance, check, close, dot, mean, rows, runTests, scene, simulate } from './common.mjs';
 import { turning } from '../docs/js/model.js';
 import { Random } from '../docs/js/random.js';
+import { backToFront, middles } from '../docs/js/view/order.js';
 import { SPACES } from '../docs/js/scene.js';
-import { SURFACES } from '../docs/js/surfaces.js';
+import { SURFACES, unitSurface } from '../docs/js/surfaces.js';
 
 const alone = { forces: { pair: 'none' } };                      // particles that do not feel each other
 /**
@@ -51,6 +52,28 @@ function displacements(name, parts, theory, memory) {
 
 const N = 6000;
 const tests = {
+  'triangles from back to front'() {                               // not physics, but it needs no browser either
+    const random = new Random(9), shape = scene({}).system, corner = (list, t) => list.slice(3 * t, 3 * t + 3).join();
+    let slowest = 0;
+    for (const name of Object.keys(SURFACES)) {
+      const mesh = unitSurface(name, shape), triangles = Uint32Array.from(mesh.triangles), n = triangles.length / 3, m = middles(mesh), all = Array.from({ length: n }, (_, t) => corner(triangles, t)).sort().join(';');
+      let worst = 0, complete = true;
+      for (let k = 0; k < 6; k++) {
+        const z = 2 * random.next() - 1, phi = 2 * PI * random.next(), view = [sqrt(1 - z * z) * cos(phi), sqrt(1 - z * z) * sin(phi), z], start = performance.now(), sorted = backToFront(triangles, m, view);
+        slowest = Math.max(slowest, performance.now() - start);
+        complete &&= Array.from({ length: n }, (_, t) => corner(sorted, t)).sort().join(';') === all;
+        let last = -Infinity;
+        for (let t = 0; t < n; t++) {
+          const depth = [0, 1, 2].reduce((sum, c) => sum + dot(view, mesh.positions.slice(3 * sorted[3 * t + c], 3 * sorted[3 * t + c] + 3)), 0) / 3;
+          worst = Math.max(worst, last - depth);
+          last = Math.max(last, depth);
+        }
+      }
+      check(`${name}: all ${n} triangles are there once`, complete);
+      check(`${name}: none is more than 1/10000 behind one that was drawn before (${worst.toExponential(1)})`, worst < 1e-4);
+    }
+    console.log(`           (slowest: ${slowest.toFixed(1)} ms)`);
+  },
   'vicsek model against a program without SAMoS'() {
     const random = new Random(5), N = 400, L = 14;                    // a density of about 2 for each square of the range
     for (const eta of [0.1, 0.3, 0.4, 0.5, 0.7]) {

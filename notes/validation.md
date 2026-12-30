@@ -4,7 +4,7 @@
 
 ## The engine (`engine/tests`)
 
-Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, distances between rods against a slow search and against the energy in SAMoS, clusters, a wall that must not move or be counted, single steps of the Vicsek model and its noise, and errors that must not destroy the state. 3663 checks, run natively and as WebAssembly.
+Forces against numerical gradients of the energy, torques, random numbers against GSL, constraints, neighbours against slow searches, distances between rods against a slow search and against the energy in SAMoS, clusters, a wall that must not move or be counted, a rounding error at the rim of the saddle that must not change a path, single steps of the Vicsek model and its noise, and errors that must not destroy the state. 3771 checks, run natively and as WebAssembly.
 
 ## Physics (`tests/physics.mjs`)
 
@@ -21,6 +21,8 @@ Results that are known exactly:
 - statistics of chains, pair distribution of a dilute gas
 - the Vicsek model: the same mean order as in a separate program that shares no code with SAMoS, for five strengths of the noise. The means differ by less than 0.001 for *η* = 0.1, 0.3 and 0.7, and by 0.006 and 0.02 near the limit of order, where the order varies slowly
 - particles stay on every surface
+
+One test there is about the picture: the triangles of all surfaces come out complete and from back to front, for six directions each.
 
 ## Examples (`tests/examples.mjs`)
 
@@ -42,11 +44,10 @@ Active jamming is compared with Henkes, Fily and Marchetti (2011), with their nu
 
 ## Against pysamos (`tests/export_cases.mjs`, `tests/compare_with_pysamos.py`)
 
-87 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better, with these exceptions:
+87 models, among them all examples, all spaces, all integrators and all forces, are exported as the page does it and run in pysamos for 400 steps. Both use the same random numbers, so the paths themselves are compared. They agree to about 1e-10 diameters or better, with one exception. **Travelling bands** and the Vicsek model on the **gyroid** are compared for 100 steps. Rounding errors grow by a constant factor per step there, because the directions of neighbours often nearly cancel. The difference is 1e-14 after one step, 2e-8 after 100 (bands), and of the size of the box after 300.
 
-- **Travelling bands** and the Vicsek model on the **gyroid** are compared for 100 steps. Rounding errors grow by a constant factor per step there, because the directions of neighbours often nearly cancel. The difference is 1e-14 after one step, 2e-8 after 100 (bands), and of the size of the box after 300.
-- The Vicsek model on the **saddle** is compared for one step. Later, particles at the rim take different paths, for the reason given in [how it works](how-it-works.md#the-vicsek-model). The page's engine does the same against itself if the start is changed by one rounding error. After 400 steps the statistics agree (16 seeds each): distance from the middle 12.71 ± 0.05 and 12.70 ± 0.06, circling 0.781 ± 0.010 and 0.787 ± 0.007.
+The Vicsek model on the **saddle** needs the last of the [corrections to SAMoS](samos-corrections.md). Without it the two differ by 21 diameters after 400 steps, and with it by 1.5e-13.
 
 ## By hand
 
-The page was tried in the built-in browser of the Claude desktop app: all examples, tools, exports, light and dark, and the width of a phone. It has not been tried in Safari, Firefox or on a real phone.
+The page was tried in the built-in browser of the Claude desktop app: all examples, tools, exports, light and dark, and the width of a phone. On four surfaces, putting the triangles into a random order did not change a single pixel of the picture; before they were sorted, it changed 23 000 to 164 000 of them. It has not been tried in Safari, Firefox or on a real phone.
